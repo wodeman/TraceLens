@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..storage import SQLiteStore
+from ..storage import SQLiteStore, span_hash
 
 
 def _q(v: Any) -> str:
@@ -41,7 +41,7 @@ class HttpClient:
         self.url, self.user, self.password, self.timeout = url.rstrip("/"), user, password, timeout
 
     def _post(self, sql: str, body: bytes = b"") -> str:
-        params = {"output_format_json_quote_64bit_integers": "0"}
+        params = {"output_format_json_quote_64bit_integers": "0", "insert_distributed_sync": "1"}
         if body:
             params["query"] = sql
         else:
@@ -103,7 +103,8 @@ def span_ddl(database: str = "tdn", cluster: Optional[str] = None, ttl_days: int
             status_code LowCardinality(String), status_message String,
             model LowCardinality(String), tool_name LowCardinality(String),
             input_tokens UInt32, output_tokens UInt32,
-            attributes String, input_digest String, output_digest String
+            attributes String, input_digest String, output_digest String,
+            revision UInt64 DEFAULT 0, end_missing Bool DEFAULT false
         ) ENGINE = {engine}
         PARTITION BY toDate(start_time)
         ORDER BY (project_id, trace_id, start_time, span_id)
@@ -112,6 +113,9 @@ def span_ddl(database: str = "tdn", cluster: Optional[str] = None, ttl_days: int
     if cluster:
         stmts.append(f"CREATE TABLE IF NOT EXISTS {database}.spans{on} AS {database}.spans_local "
                      f"ENGINE = Distributed({cluster}, {database}, spans_local, cityHash64(trace_id))")
+    for table in ([local, "spans"] if cluster else [local]):
+        stmts.append(f"ALTER TABLE {database}.{table}{on} ADD COLUMN IF NOT EXISTS revision UInt64 DEFAULT 0, "
+                     "ADD COLUMN IF NOT EXISTS end_missing Bool DEFAULT false")
     return stmts
 
 
@@ -124,15 +128,26 @@ class ClickHouseSpans:
             client.command(stmt)
 
     def insert(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
+        spans = list(spans)
+        if not spans:
+            return 0
+        ids = ", ".join(_q(tid) for tid in {s["trace_id"] for s in spans})
+        # The metadata transaction serializes writes to these traces across workers.
+        # Read the stored revision so retries can advance even after a metadata rollback.
+        latest = self.client.query(
+            f"SELECT max(revision) AS revision FROM {self.db}.spans WHERE trace_id IN ({ids})")
+        revision = int(latest[0]["revision"])
         rows = []
-        for s in spans:
+        for i, s in enumerate(spans, start=1):
             a = s.get("attributes", {})
             rows.append({
                 "project_id": project, "trace_id": s["trace_id"], "span_id": s["span_id"],
                 "parent_span_id": s.get("parent_span_id") or "", "name": s["name"], "kind": s["kind"],
                 "step": int(a.get("tdn.step", 0)),
                 "agent_name": str(a.get("tdn.agent.name") or a.get("gen_ai.agent.name") or ""),
-                "start_time": str(s["start_time"]), "end_time": str(s.get("end_time") or s["start_time"]),
+                "start_time": str(s["start_time"]),
+                "end_time": str(s["end_time"] if s.get("end_time") is not None else s["start_time"]),
+                "end_missing": s.get("end_time") is None, "revision": revision + i,
                 "status_code": s.get("status", {}).get("code", "UNSET"),
                 "status_message": s.get("status", {}).get("message", ""),
                 "model": str(a.get("gen_ai.request.model") or ""), "tool_name": str(a.get("gen_ai.tool.name") or ""),
@@ -153,17 +168,15 @@ class ClickHouseSpans:
             return {}
         rows = self.client.query(
             f"SELECT *, toUnixTimestamp64Nano(start_time) AS st, toUnixTimestamp64Nano(end_time) AS et "
-            f"FROM {self.db}.spans WHERE trace_id IN ({ids}) ORDER BY trace_id, step, start_time")
+            f"FROM (SELECT * FROM {self.db}.spans WHERE trace_id IN ({ids}) "
+            "ORDER BY revision DESC LIMIT 1 BY trace_id, span_id) "
+            "ORDER BY trace_id, step, start_time, span_id")
         out: Dict[str, List[Dict[str, Any]]] = {}
-        seen = set()
         for r in rows:
-            key = (r["trace_id"], r["span_id"])
-            if key in seen:  # an exporter retry may insert a span twice
-                continue
-            seen.add(key)
             out.setdefault(r["trace_id"], []).append({
                 "trace_id": r["trace_id"], "span_id": r["span_id"], "parent_span_id": r["parent_span_id"] or None,
-                "name": r["name"], "kind": r["kind"], "start_time": int(r["st"]), "end_time": int(r["et"]),
+                "name": r["name"], "kind": r["kind"], "start_time": int(r["st"]),
+                "end_time": None if r["end_missing"] else int(r["et"]),
                 "status": {"code": r["status_code"], "message": r["status_message"]},
                 "attributes": json.loads(r["attributes"] or "{}"),
                 "input_digest": r["input_digest"] or None, "output_digest": r["output_digest"] or None,
@@ -172,15 +185,16 @@ class ClickHouseSpans:
 
     def tool_reliability(self, project: Optional[str] = None, since_ns: Optional[int] = None) -> List[Dict[str, Any]]:
         where = ["kind = 'tool'"]
-        if project:
-            where.append(f"project_id = {_q(project)}")
+        scope = f" WHERE project_id = {_q(project)}" if project else ""
         if since_ns:
             where.append(f"start_time >= fromUnixTimestamp64Nano({int(since_ns)})")
         return self.client.query(
             f"SELECT tool_name AS tool, count() AS calls, countIf(status_code = 'ERROR') AS errors, "
             f"round(quantile(0.5)(dateDiff('microsecond', start_time, end_time)) / 1000, 3) AS p50_ms, "
             f"round(quantile(0.95)(dateDiff('microsecond', start_time, end_time)) / 1000, 3) AS p95_ms "
-            f"FROM {self.db}.spans WHERE {' AND '.join(where)} GROUP BY tool_name ORDER BY calls DESC")
+            f"FROM (SELECT * FROM {self.db}.spans{scope} ORDER BY revision DESC "
+            "LIMIT 1 BY project_id, trace_id, span_id) "
+            f"WHERE {' AND '.join(where)} GROUP BY tool_name ORDER BY calls DESC")
 
 
 class ClusterRouter:
@@ -248,13 +262,19 @@ class ClickHouseSpansMixin:
 
     router: "ClusterRouter"
 
-    def put_spans(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
-        spans = list(spans)
-        self.check_ownership(project, spans)
-        n = self.router.insert(project, spans)
-        for trace_id in {s["trace_id"] for s in spans}:
-            self._refresh_run(project, trace_id)
-        return n
+    def _write_spans(self, project: str, spans: List[Dict[str, Any]]) -> None:
+        self.router.insert(project, spans)
+
+    def _has_untracked_spans(self, project: str, trace_id: str) -> bool:
+        backend = self.router.for_project(project)
+        return bool(backend.client.query(
+            f"SELECT 1 FROM {backend.db}.spans WHERE trace_id = {_q(trace_id)} AND revision > 0 LIMIT 1"))
+
+    def current_revision(self, trace_id: str, revision: int) -> Optional[Dict[str, Any]]:
+        state = super().current_revision(trace_id, revision)
+        # A ClickHouse append can survive a metadata rollback. Its previous
+        # revision must not publish findings while the next ingest reconciles it.
+        return state if state and state["span_hash"] == span_hash(self.get_spans(trace_id)) else None
 
     def get_spans(self, trace_id: str) -> List[Dict[str, Any]]:
         return self.router.get(trace_id)

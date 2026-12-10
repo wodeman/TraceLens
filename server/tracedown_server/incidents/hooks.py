@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS hook_deliveries (
     status    INTEGER,
     error     TEXT
 );
+CREATE TABLE IF NOT EXISTS hook_events (
+    event_key TEXT PRIMARY KEY
+);
 """
 
 KINDS = ("slack", "pagerduty", "github", "webhook")
@@ -48,6 +51,13 @@ EVENTS = ("incident.opened", "incident.escalated", "incident.regressed", "drift.
 SEVERITY = ["none", "low", "medium", "high", "critical"]
 
 Transport = Callable[[str, Dict[str, str], Dict[str, Any]], Tuple[int, str]]
+
+
+def claim_event(store, event: str, project: str, *identity: Any) -> bool:
+    """Claim a logical alert in the transaction that produced it."""
+    key = json.dumps((event, project, *identity), separators=(",", ":"))
+    return bool(store.query("INSERT INTO hook_events(event_key) VALUES (?) "
+                            "ON CONFLICT DO NOTHING RETURNING event_key", (key,)))
 
 
 def http_transport(url: str, headers: Dict[str, str], body: Dict[str, Any]) -> Tuple[int, str]:

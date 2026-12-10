@@ -14,10 +14,11 @@ from __future__ import annotations
 import json
 import re
 import threading
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import TraceOwnershipError, _tool_row
+from . import TRACE_SCHEMA, SpanWrites, TraceOwnershipError, _tool_row, canonical_json
 
 SCHEMA_VERSION = 1
 
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS findings (
     report     JSONB NOT NULL,
     created_at BIGINT
 );
-"""
+""" + TRACE_SCHEMA
 
 # ----------------------------------------------------------------------------- dialect translation
 
@@ -158,7 +159,7 @@ def _plain(v: Any) -> Any:
 
 # ----------------------------------------------------------------------------- the store
 
-class PostgresStore:
+class PostgresStore(SpanWrites):
     """Same interface as ``SQLiteStore``, on Postgres."""
 
     dialect = "postgres"
@@ -182,7 +183,41 @@ class PostgresStore:
                                     name="tracedown")
         self._identity: Dict[str, str] = {}  # table -> identity column, for lastrowid
         self._lock = threading.Lock()
+        self._local = threading.local()
         self._migrate()
+
+    @contextmanager
+    def _connection(self):
+        current = getattr(self._local, "connection", None)
+        if current is not None:
+            yield current
+        else:
+            with self._pool.connection() as connection:
+                yield connection
+
+    @contextmanager
+    def transaction(self, trace_ids=()):
+        with self._pool.connection() as connection:
+            self._local.connection = connection
+            try:
+                for tid in sorted(set(trace_ids)):
+                    self.lock("trace", tid)
+                yield self
+            finally:
+                self._local.connection = None
+
+    def lock(self, *key: str) -> None:
+        # Transaction locks and queries use the same checked-out connection.
+        self._local.connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (canonical_json((self.schema, *key)),))
+
+    def _normalize_span(self, span: Dict[str, Any]) -> Dict[str, Any]:
+        s = super()._normalize_span(span)
+        s["name"] = _txt(s["name"])
+        s["status"]["message"] = _txt(s["status"]["message"])
+        s["attributes"] = _json_safe(s["attributes"])
+        return s
 
     def close(self) -> None:
         self._pool.close()
@@ -193,7 +228,7 @@ class PostgresStore:
 
     # ------------------------------------------------------------------ migrations
     def _migrate(self) -> None:
-        with self._pool.connection() as c:
+        with self._connection() as c:
             # one installer at a time when several replicas start together
             c.execute("SELECT pg_advisory_xact_lock(7262001)")
             c.execute(CORE_SCHEMA)
@@ -210,7 +245,7 @@ class PostgresStore:
     def ensure_schema(self, ddl: str) -> None:
         for table, col in _IDENTITY_COL.findall(ddl):
             self._identity[table.lower()] = col
-        with self._pool.connection() as c:
+        with self._connection() as c:
             c.execute("SELECT pg_advisory_xact_lock(7262001)")
             c.execute(translate_ddl(ddl))
 
@@ -227,7 +262,7 @@ class PostgresStore:
         args = [_txt(a) for a in args]
         if col:
             pg += f" RETURNING {col}"
-        with self._pool.connection() as c:
+        with self._connection() as c:
             cur = c.execute(pg, tuple(args))
             if col:
                 row = cur.fetchone()
@@ -235,14 +270,14 @@ class PostgresStore:
         return None
 
     def query(self, sql: str, args: Iterable[Any] = ()) -> List[Dict[str, Any]]:
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute(translate_sql(sql), tuple(args)).fetchall()
         return [{k: _plain(v) for k, v in r.items()} for r in rows]
 
     # ------------------------------------------------------------------ writes
     def put_blobs(self, blobs: Dict[str, str], project: str = "default") -> int:
         if blobs:
-            with self._pool.connection() as c, c.cursor() as cur:
+            with self._connection() as c, c.cursor() as cur:
                 cur.executemany("INSERT INTO payloads(project, digest, content) VALUES (%s, %s, %s) "
                                 "ON CONFLICT DO NOTHING", [(project, d, txt) for d, txt in blobs.items()])
         return len(blobs)
@@ -251,7 +286,7 @@ class PostgresStore:
         ids = sorted(set(trace_ids))
         if not ids:
             return []
-        with self._pool.connection() as c, c.cursor() as cur:
+        with self._connection() as c, c.cursor() as cur:
             cur.executemany("INSERT INTO trace_owner(trace_id, project) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                             [(t, project) for t in ids])
             rows = cur.execute("SELECT trace_id, project FROM trace_owner WHERE trace_id = ANY(%s)", (ids,)).fetchall()
@@ -266,17 +301,15 @@ class PostgresStore:
         rows = self.query("SELECT project FROM trace_owner WHERE trace_id=?", (trace_id,))
         return rows[0]["project"] if rows else None
 
-    def put_spans(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
+    def _write_spans(self, project: str, spans: List[Dict[str, Any]]) -> None:
         from psycopg.types.json import Jsonb
-        spans = list(spans)
-        self.check_ownership(project, spans)
         rows = [(
-            project, s["trace_id"], s["span_id"], s.get("parent_span_id"), _txt(s["name"]), s["kind"],
+            project, s["trace_id"], s["span_id"], s["parent_span_id"], s["name"], s["kind"],
             s["start_time"], s.get("end_time"), s.get("status", {}).get("code", "UNSET"),
-            _txt(s.get("status", {}).get("message", "")), Jsonb(_json_safe(s.get("attributes", {}))),
+            s["status"]["message"], Jsonb(s["attributes"]),
             s.get("input_digest"), s.get("output_digest"),
         ) for s in spans]
-        with self._pool.connection() as c, c.cursor() as cur:
+        with self._connection() as c, c.cursor() as cur:
             cur.executemany(
                 "INSERT INTO spans VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (trace_id, span_id) DO UPDATE SET project=excluded.project, "
@@ -284,13 +317,9 @@ class PostgresStore:
                 "start_time=excluded.start_time, end_time=excluded.end_time, status_code=excluded.status_code, "
                 "status_message=excluded.status_message, attributes=excluded.attributes, "
                 "input_digest=excluded.input_digest, output_digest=excluded.output_digest", rows)
-        for trace_id in {r[1] for r in rows}:
-            self._refresh_run(project, trace_id)
-        return len(rows)
 
-    def _refresh_run(self, project: str, trace_id: str) -> None:
+    def _refresh_run(self, project: str, trace_id: str, spans: List[Dict[str, Any]]) -> None:
         from psycopg.types.json import Jsonb
-        spans = self.get_spans(trace_id)
         roots = [s for s in spans if not s["parent_span_id"]]
         if not roots:
             return
@@ -304,7 +333,7 @@ class PostgresStore:
         outcome = a.get("tdn.run.outcome") or ("failure" if errors else "success")
         first_err = root["status"]["message"] or (errors[0]["status"]["message"] if errors else None)
         duration = ((root["end_time"] or root["start_time"]) - root["start_time"]) / 1e6
-        with self._pool.connection() as c:
+        with self._connection() as c:
             c.execute(
                 "INSERT INTO runs(trace_id, project, agent_name, outcome, error, started_at, duration_ms, span_count, "
                 "input_tokens, output_tokens, models, replay_of, attributes) "
@@ -320,7 +349,7 @@ class PostgresStore:
 
     def set_profile(self, trace_id: str, profile: Dict[str, Any]) -> None:
         from psycopg.types.json import Jsonb
-        with self._pool.connection() as c:
+        with self._connection() as c:
             c.execute("UPDATE runs SET profile=%s WHERE trace_id=%s", (Jsonb(_json_safe(profile)), trace_id))
 
     def run_profiles(self, agent: Optional[str] = None, project: Optional[str] = None,
@@ -341,7 +370,7 @@ class PostgresStore:
 
     def put_findings(self, trace_id: str, report: Dict[str, Any], created_at: int) -> None:
         from psycopg.types.json import Jsonb
-        with self._pool.connection() as c:
+        with self._connection() as c:
             c.execute("INSERT INTO findings(trace_id, report, created_at) VALUES (%s,%s,%s) "
                       "ON CONFLICT (trace_id) DO UPDATE SET report=excluded.report, created_at=excluded.created_at",
                       (trace_id, Jsonb(_json_safe(report)), created_at))
@@ -366,7 +395,7 @@ class PostgresStore:
         return d
 
     def get_spans(self, trace_id: str) -> List[Dict[str, Any]]:
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute("SELECT * FROM spans WHERE trace_id=%s ORDER BY start_time, span_id", (trace_id,)).fetchall()
         return [self._span_row(r) for r in rows]
 
@@ -374,7 +403,7 @@ class PostgresStore:
         ids = list(set(trace_ids))
         if not ids:
             return {}
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute("SELECT * FROM spans WHERE trace_id = ANY(%s) "
                              "ORDER BY trace_id, start_time, span_id", (ids,)).fetchall()
         spans: Dict[str, List[Dict[str, Any]]] = {}
@@ -383,7 +412,7 @@ class PostgresStore:
         return spans
 
     def get_run(self, trace_id: str) -> Optional[Dict[str, Any]]:
-        with self._pool.connection() as c:
+        with self._connection() as c:
             r = c.execute("SELECT * FROM runs WHERE trace_id=%s", (trace_id,)).fetchone()
         return self._run_row(r) if r else None
 
@@ -396,7 +425,7 @@ class PostgresStore:
                 args.append(val)
         q += " ORDER BY started_at DESC LIMIT %s OFFSET %s"
         args += [limit, offset]
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute(q, args).fetchall()
         return [self._run_row(r) for r in rows]
 
@@ -404,13 +433,13 @@ class PostgresStore:
         digests = [d for d in set(digests) if d]
         if not digests:
             return {}
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute("SELECT digest, content FROM payloads WHERE project=%s AND digest = ANY(%s)",
                              (project, digests)).fetchall()
         return {r["digest"]: r["content"] for r in rows}
 
     def get_findings(self, trace_id: str) -> Optional[Dict[str, Any]]:
-        with self._pool.connection() as c:
+        with self._connection() as c:
             r = c.execute("SELECT report FROM findings WHERE trace_id=%s", (trace_id,)).fetchone()
         return _loads(r["report"]) if r else None
 
@@ -418,7 +447,7 @@ class PostgresStore:
         ids = list(set(trace_ids))
         if not ids:
             return {}
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute("SELECT trace_id, report FROM findings WHERE trace_id = ANY(%s)", (ids,)).fetchall()
         return {r["trace_id"]: _loads(r["report"]) for r in rows}
 
@@ -432,7 +461,7 @@ class PostgresStore:
         if since_ns:
             q += " AND start_time>=%s"
             args.append(since_ns)
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = c.execute(q, args).fetchall()
         groups: Dict[str, List[Dict[str, Any]]] = {}
         for r in rows:
@@ -448,7 +477,7 @@ class PostgresStore:
             q += " WHERE project=%s"
             args.append(project)
         q += " GROUP BY agent_name ORDER BY n DESC"
-        with self._pool.connection() as c:
+        with self._connection() as c:
             rows = [{k: _plain(v) for k, v in r.items()} for r in c.execute(q, args).fetchall()]
         return {"agents": [{
             "agent": r["agent_name"], "runs": r["n"], "failures": r["failures"],
@@ -513,7 +542,7 @@ def _txt(v: Any) -> Any:
 
 def full_schema_sql() -> str:
     """Every table the server creates on Postgres, as one script (``deploy/sql/postgres.sql``)."""
-    from .. import analytics, drift, incidents
+    from .. import analytics, drift, incidents, otlp
     from ..enterprise import audit, pii, rbac
     from ..incidents import hooks
     parts = [
@@ -528,7 +557,7 @@ def full_schema_sql() -> str:
     ]
     for name, mod in (("settings (analytics)", analytics), ("drift", drift), ("incidents", incidents),
                       ("notification hooks", hooks), ("users, roles and API keys", rbac), ("audit log", audit),
-                      ("PII policies", pii)):
+                      ("PII policies", pii), ("OTLP forwarding", otlp)):
         parts += ["", f"-- {name}", translate_ddl(mod.SCHEMA).strip()]
     return "\n".join(parts) + "\n"
 

@@ -6,10 +6,21 @@ implements the same methods; DDL lives in ``deploy/sql/``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
-from typing import Any, Dict, Iterable, List, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional
+
+TRACE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS trace_revisions (
+    trace_id          TEXT PRIMARY KEY,
+    span_hash         TEXT NOT NULL,
+    revision          BIGINT NOT NULL,
+    analyzed_revision BIGINT NOT NULL DEFAULT 0
+);
+"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -61,18 +72,117 @@ CREATE TABLE IF NOT EXISTS findings (
     report     TEXT NOT NULL,
     created_at INTEGER
 );
-"""
+""" + TRACE_SCHEMA
 
 
 class TraceOwnershipError(ValueError):
     """Spans for a trace that another project already owns."""
 
 
-class SQLiteStore:
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, default=str, sort_keys=True, separators=(",", ":"))
+
+
+def span_hash(spans: List[Dict[str, Any]]) -> str:
+    return hashlib.sha256(canonical_json(sorted(spans, key=lambda s: s["span_id"])).encode()).hexdigest()
+
+
+class TraceSnapshot(NamedTuple):
+    trace_id: str
+    revision: int
+    spans: List[Dict[str, Any]]
+    run: Dict[str, Any]
+
+
+class SpanWrites:
+    """Shared ingest bookkeeping for relational and ClickHouse span storage."""
+
+    def _normalize_span(self, s: Dict[str, Any]) -> Dict[str, Any]:
+        status = s.get("status", {})
+        return {
+            "trace_id": s["trace_id"], "span_id": s["span_id"],
+            "parent_span_id": s.get("parent_span_id") or None, "name": s["name"], "kind": s["kind"],
+            "start_time": s["start_time"], "end_time": s.get("end_time"),
+            "status": {"code": status.get("code", "UNSET"), "message": status.get("message", "")},
+            "attributes": s.get("attributes", {}),
+            "input_digest": s.get("input_digest") or None, "output_digest": s.get("output_digest") or None,
+        }
+
+    def put_spans(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
+        spans = list(spans)
+        self.ingest_spans(project, spans)
+        return len(spans)
+
+    def _has_untracked_spans(self, project: str, trace_id: str) -> bool:
+        return False
+
+    def ingest_spans(self, project: str, spans: List[Dict[str, Any]]
+                     ) -> tuple[Dict[str, List[Dict[str, Any]]], List[TraceSnapshot]]:
+        """Return changed spans and snapshots with analysis still due."""
+        incoming = {}
+        for span in spans:
+            s = self._normalize_span(span)
+            incoming.setdefault(s["trace_id"], {})[s["span_id"]] = s
+        if not incoming:
+            return {}, []
+
+        # Ownership must survive even if an external span write succeeds and
+        # the following metadata transaction rolls back.
+        self.check_ownership(project, spans)
+        pending = []
+        with self.transaction(incoming):
+            current = self.get_spans_batch(incoming)
+            changed = {}
+            for tid, batch in incoming.items():
+                before = {s["span_id"]: canonical_json(s) for s in current.get(tid, [])}
+                delta = [s for sid, s in batch.items() if canonical_json(s) != before.get(sid)]
+                if delta:
+                    changed[tid] = delta
+            if changed:
+                self._write_spans(project, [s for batch in changed.values() for s in batch])
+                written = self.get_spans_batch(changed)
+                current.update({tid: written.get(tid, []) for tid in changed})
+
+            for tid in incoming:
+                snapshot = current.get(tid, [])
+                if not snapshot:
+                    continue
+                # The fingerprint also recovers an appended ClickHouse write if the
+                # relational transaction failed before it could record that revision.
+                state = self.trace_revision(tid)
+                if state is None and tid not in changed and not self._has_untracked_spans(project, tid):
+                    continue  # an unchanged trace from before revisions were introduced
+                fingerprint = span_hash(snapshot)
+                if state is None or state["span_hash"] != fingerprint:
+                    revision = state["revision"] + 1 if state else 1
+                    self.execute(
+                        "INSERT INTO trace_revisions(trace_id, span_hash, revision) VALUES (?,?,?) "
+                        "ON CONFLICT (trace_id) DO UPDATE SET span_hash=excluded.span_hash, revision=excluded.revision",
+                        (tid, fingerprint, revision))
+                    self._refresh_run(project, tid, snapshot)
+                elif state["analyzed_revision"] == state["revision"]:
+                    continue
+                else:
+                    revision = state["revision"]
+                if any(not s["parent_span_id"] for s in snapshot):
+                    pending.append(TraceSnapshot(tid, revision, snapshot, self.get_run(tid)))
+        return changed, pending
+
+    def trace_revision(self, trace_id: str) -> Optional[Dict[str, Any]]:
+        rows = self.query("SELECT * FROM trace_revisions WHERE trace_id=?", (trace_id,))
+        return rows[0] if rows else None
+
+    def current_revision(self, trace_id: str, revision: int) -> Optional[Dict[str, Any]]:
+        state = self.trace_revision(trace_id)
+        return state if state and state["revision"] == revision else None
+
+
+class SQLiteStore(SpanWrites):
     def __init__(self, path: str = ":memory:") -> None:
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._local = threading.local()
         with self._lock:
             self._db.executescript(SCHEMA)
             cols = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
@@ -84,9 +194,32 @@ class SQLiteStore:
         with self._lock:
             self._db.executescript(ddl)
 
+    @contextmanager
+    def transaction(self, trace_ids=()):
+        # A write transaction coordinates independent connections to the same file.
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            self._local.in_transaction = True
+            try:
+                yield self
+            finally:
+                self._local.in_transaction = False
+
+    def lock(self, *key: str) -> None:
+        """SQLite already serializes writers for the duration of the transaction."""
+
+    @contextmanager
+    def _write(self):
+        with self._lock:
+            if getattr(self._local, "in_transaction", False):
+                yield
+            else:
+                with self._db:
+                    yield
+
     def execute(self, sql: str, args: Iterable[Any] = ()) -> Optional[int]:
         """Run one statement; for an INSERT, return the new row id (None if nothing was inserted)."""
-        with self._lock, self._db:
+        with self._write():
             cur = self._db.execute(sql, tuple(args))
             if cur.rowcount == 0 and sql.lstrip()[:6].upper() == "INSERT":
                 return None  # ON CONFLICT DO NOTHING skipped it; lastrowid would be stale
@@ -100,7 +233,7 @@ class SQLiteStore:
     def put_blobs(self, blobs: Dict[str, str], project: str = "default") -> int:
         """Payloads are stored per project, so one project's content (or its PII policy) never
         decides what another project reads under the same digest."""
-        with self._lock, self._db:
+        with self._write():
             self._db.executemany("INSERT OR IGNORE INTO payloads(project, digest, content) VALUES (?, ?, ?)",
                                  [(project, d, c) for d, c in blobs.items()])
         return len(blobs)
@@ -108,10 +241,11 @@ class SQLiteStore:
     def claim_traces(self, project: str, trace_ids: Iterable[str]) -> List[str]:
         """Record ownership of new traces; return the ids already owned by another project."""
         ids = sorted(set(trace_ids))
-        with self._lock, self._db:
+        with self._write():
             self._db.executemany("INSERT OR IGNORE INTO trace_owner VALUES (?, ?)", [(t, project) for t in ids])
-            rows = self._db.execute(f"SELECT trace_id, project FROM trace_owner WHERE trace_id IN "
-                                    f"({','.join('?' * len(ids))})", ids).fetchall() if ids else []
+            rows = self._db.execute("SELECT trace_id, project FROM trace_owner "
+                                    "WHERE trace_id IN (SELECT value FROM json_each(?))",
+                                    (json.dumps(ids),)).fetchall()
         return [r["trace_id"] for r in rows if r["project"] != project]
 
     def check_ownership(self, project: str, spans: List[Dict[str, Any]]) -> None:
@@ -123,23 +257,17 @@ class SQLiteStore:
         rows = self.query("SELECT project FROM trace_owner WHERE trace_id=?", (trace_id,))
         return rows[0]["project"] if rows else None
 
-    def put_spans(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
-        spans = list(spans)
-        self.check_ownership(project, spans)
+    def _write_spans(self, project: str, spans: List[Dict[str, Any]]) -> None:
         rows = [(
             project, s["trace_id"], s["span_id"], s.get("parent_span_id"), s["name"], s["kind"],
             s["start_time"], s.get("end_time"), s.get("status", {}).get("code", "UNSET"),
             s.get("status", {}).get("message", ""), json.dumps(s.get("attributes", {}), default=str),
             s.get("input_digest"), s.get("output_digest"),
         ) for s in spans]
-        with self._lock, self._db:
+        with self._write():
             self._db.executemany("INSERT OR REPLACE INTO spans VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-        for trace_id in {r[1] for r in rows}:
-            self._refresh_run(project, trace_id)
-        return len(rows)
 
-    def _refresh_run(self, project: str, trace_id: str) -> None:
-        spans = self.get_spans(trace_id)
+    def _refresh_run(self, project: str, trace_id: str, spans: List[Dict[str, Any]]) -> None:
         roots = [s for s in spans if not s["parent_span_id"]]
         if not roots:
             return  # root arrives last; run row is written then
@@ -153,7 +281,7 @@ class SQLiteStore:
         outcome = a.get("tdn.run.outcome") or ("failure" if errors else "success")
         first_err = root["status"]["message"] or (errors[0]["status"]["message"] if errors else None)
         duration = ((root["end_time"] or root["start_time"]) - root["start_time"]) / 1e6
-        with self._lock, self._db:
+        with self._write():
             self._db.execute(
                 "INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,"
                 "(SELECT profile FROM runs WHERE trace_id=?))",
@@ -162,7 +290,7 @@ class SQLiteStore:
                  a.get("tdn.replay.of"), json.dumps(a, default=str), trace_id))
 
     def set_profile(self, trace_id: str, profile: Dict[str, Any]) -> None:
-        with self._lock, self._db:
+        with self._write():
             self._db.execute("UPDATE runs SET profile=? WHERE trace_id=?", (json.dumps(profile, default=str), trace_id))
 
     def run_profiles(self, agent: Optional[str] = None, project: Optional[str] = None,
@@ -182,7 +310,7 @@ class SQLiteStore:
         return rows
 
     def put_findings(self, trace_id: str, report: Dict[str, Any], created_at: int) -> None:
-        with self._lock, self._db:
+        with self._write():
             self._db.execute("INSERT OR REPLACE INTO findings VALUES (?,?,?)",
                              (trace_id, json.dumps(report, default=str), created_at))
 

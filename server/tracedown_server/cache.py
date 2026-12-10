@@ -22,6 +22,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .pipeline import EventBus
@@ -134,6 +135,20 @@ class CachedStore:
         return self.trace_project(trace_id)
 
     # ------------------------------------------------------------------ writes: through, then invalidate
+    @contextmanager
+    def transaction(self, trace_ids=()):
+        ids = tuple(trace_ids)
+        with self._inner.transaction(ids) as store:
+            yield store
+        for tid in ids:
+            self._cache.bump(self._inner.trace_project(tid), tid)
+
+    def ingest_spans(self, project: str, spans: List[Dict[str, Any]]):
+        changed, pending = self._inner.ingest_spans(project, spans)
+        for tid in set(changed) | {snapshot.trace_id for snapshot in pending}:
+            self._cache.bump(project, tid)
+        return changed, pending
+
     def put_spans(self, project: str, spans: Iterable[Dict[str, Any]]) -> int:
         spans = list(spans)
         n = self._inner.put_spans(project, spans)

@@ -357,9 +357,12 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
         project = store.trace_project(spans[0]["trace_id"]) or "default"
         return store.get_blobs([d for s in spans for d in (s["input_digest"], s["output_digest"])], project)
 
-    def analysis(trace_id: str, spans: List[Dict[str, Any]]) -> Dict[str, Any]:
-        report = analyze(spans, blobs_for(spans))
-        store.put_findings(trace_id, report, time.time_ns())
+    def analysis(spans: List[Dict[str, Any]]) -> Dict[str, Any]:
+        trace_id = spans[0]["trace_id"]
+        with store.transaction([trace_id]) as writer:
+            spans = writer.get_spans(trace_id)
+            report = analyze(spans, blobs_for(spans))
+            writer.put_findings(trace_id, report, time.time_ns())
         return report
 
     ingest = APIRouter(prefix="/v1", tags=["ingest"])
@@ -460,9 +463,9 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
                   p: Principal = Depends(principal)) -> Dict[str, Any]:
         """Did the replay ``replay`` fix run ``trace_id``? See tracedown_server/fixes.py."""
         from .. import fixes
-        original = analysis(trace_id, spans_for(p, trace_id))
+        original = analysis(spans_for(p, trace_id))
         replay_spans = spans_for(p, replay)
-        rep = analysis(replay, replay_spans)
+        rep = analysis(replay_spans)
         root = next((s for s in replay_spans if not s["parent_span_id"]), replay_spans[0])
         if root["attributes"].get("tdn.replay.of") not in (None, trace_id):
             raise HTTPException(400, f"run {replay} is a replay of another run")
@@ -473,7 +476,7 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
         """Suggested fixes, and for those Tracedown can try itself, the replay recipe."""
         from .. import fixes
         spans = spans_for(p, trace_id)
-        report = store.get_findings(trace_id) or analysis(trace_id, spans)
+        report = store.get_findings(trace_id) or analysis(spans)
         replays = []
         for row in store.query("SELECT trace_id FROM runs WHERE replay_of = ? ORDER BY started_at DESC LIMIT 30",
                                [trace_id]):
@@ -481,7 +484,7 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
             if not r_spans:
                 continue
             root = next((s for s in r_spans if not s["parent_span_id"]), r_spans[0])
-            r_report = store.get_findings(row["trace_id"]) or analysis(row["trace_id"], r_spans)
+            r_report = store.get_findings(row["trace_id"]) or analysis(r_spans)
             replays.append({"trace_id": row["trace_id"], "suggestion": root["attributes"].get("tdn.replay.suggestion"),
                             "check": fixes.check(report, r_report)})
         return {"trace_id": trace_id,
@@ -526,7 +529,7 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
 
     @api.post("/runs/{trace_id}/analyze", tags=["analysis"])
     def analyze_run(trace_id: str, p: Principal = Depends(principal)) -> Dict[str, Any]:
-        return analysis(trace_id, spans_for(p, trace_id, "analysis:run"))
+        return analysis(spans_for(p, trace_id, "analysis:run"))
 
     @api.get("/runs/{trace_id}/stacktrace", response_class=PlainTextResponse, tags=["analysis"])
     def stacktrace(trace_id: str, p: Principal = Depends(principal)) -> str:

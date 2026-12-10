@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS findings (
     report     JSONB NOT NULL,
     created_at BIGINT
 );
+
+CREATE TABLE IF NOT EXISTS trace_revisions (
+    trace_id          TEXT PRIMARY KEY,
+    span_hash         TEXT NOT NULL,
+    revision          BIGINT NOT NULL,
+    analyzed_revision BIGINT NOT NULL DEFAULT 0
+);
 INSERT INTO schema_migrations(version, note) VALUES (1, 'core tables') ON CONFLICT DO NOTHING;
 
 -- settings (analytics)
@@ -114,6 +121,7 @@ CREATE TABLE IF NOT EXISTS incident_events (
     kind         TEXT NOT NULL,
     detail       TEXT
 );
+CREATE INDEX IF NOT EXISTS incident_runs_trace ON incident_runs(trace_id);
 
 -- notification hooks
 CREATE TABLE IF NOT EXISTS hooks (
@@ -135,6 +143,9 @@ CREATE TABLE IF NOT EXISTS hook_deliveries (
     ok        BIGINT NOT NULL,
     status    BIGINT,
     error     TEXT
+);
+CREATE TABLE IF NOT EXISTS hook_events (
+    event_key TEXT PRIMARY KEY
 );
 
 -- users, roles and API keys
@@ -195,4 +206,11 @@ CREATE TABLE IF NOT EXISTS pii_events (
     detector  TEXT NOT NULL,
     count     BIGINT NOT NULL,
     PRIMARY KEY (project, day, detector)
+);
+
+-- OTLP forwarding
+CREATE TABLE IF NOT EXISTS otlp_forwarded (
+    trace_id TEXT NOT NULL,
+    span_id  TEXT NOT NULL,
+    PRIMARY KEY (trace_id, span_id)
 );

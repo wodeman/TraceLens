@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS incident_events (
     kind         TEXT NOT NULL,
     detail       TEXT
 );
+CREATE INDEX IF NOT EXISTS incident_runs_trace ON incident_runs(trace_id);
 """
 
 SEVERITY_ORDER = ["low", "medium", "high", "critical"]
@@ -159,6 +160,32 @@ def _event(store, incident_id: int, kind: str, detail: Any = None) -> None:
                   (incident_id, time.time_ns(), kind, json.dumps(detail, default=str) if detail is not None else None))
 
 
+def reconcile(store, project: str, trace_id: str, report: Optional[Dict[str, Any]],
+              spans: List[Dict[str, Any]], at_ns: int) -> Optional[Dict[str, Any]]:
+    """Replace the trace's previous incident assignment inside the analysis transaction."""
+    store.lock("incidents", project)
+    rec = record(store, project, report, spans, at_ns) if report else None
+    keep = rec["incident"]["id"] if rec else None
+    old = store.query(
+        "SELECT i.id FROM incidents i JOIN incident_runs r ON i.id=r.incident_id "
+        "WHERE r.trace_id=? AND i.project=?", (trace_id, project))
+    for row in old:
+        iid = row["id"]
+        if iid == keep:
+            continue
+        store.execute("DELETE FROM incident_runs WHERE incident_id=? AND trace_id=?", (iid, trace_id))
+        summary = store.query("SELECT COUNT(*) n, MIN(at) first_seen, MAX(at) last_seen "
+                              "FROM incident_runs WHERE incident_id=?", (iid,))[0]
+        store.execute("UPDATE incidents SET run_count=?, first_seen=COALESCE(?, first_seen), "
+                      "last_seen=COALESCE(?, last_seen) WHERE id=?",
+                      (summary["n"], summary["first_seen"], summary["last_seen"], iid))
+        _event(store, iid, "run_detached", {"trace_id": trace_id})
+        if not summary["n"]:
+            store.execute("UPDATE incidents SET status='resolved', resolved_at=? "
+                          "WHERE id=? AND status<>'resolved'", (time.time_ns(), iid))
+    return rec
+
+
 def record(store, project: str, report: Dict[str, Any], spans: List[Dict[str, Any]],
            at_ns: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """Attach an analysed run to its incident. Returns {"incident", "events"} or None."""
@@ -186,27 +213,34 @@ def record(store, project: str, report: Dict[str, Any], spans: List[Dict[str, An
         existing = store.query(*find)
         opened = new_id is not None and new_id == existing[0]["id"]
     iid = existing[0]["id"]
+    linked = store.query("SELECT at FROM incident_runs WHERE incident_id=? AND trace_id=?",
+                         (iid, report["trace_id"]))
+    if linked and linked[0]["at"] == at:
+        return {"incident": existing[0], "events": []}
     if opened:
         _event(store, iid, "opened", {"trace_id": report["trace_id"]})
         events.append("incident.opened")
-    elif existing[0]["status"] == "resolved":
+    elif not linked and existing[0]["status"] == "resolved":
         store.execute("UPDATE incidents SET status='open', resolved_at=NULL WHERE id=?", (iid,))
         _event(store, iid, "regressed", {"trace_id": report["trace_id"]})
         events.append("incident.regressed")
-    store.execute("INSERT INTO incident_runs(incident_id, trace_id, at) VALUES (?,?,?) ON CONFLICT DO NOTHING",
-                             (iid, report["trace_id"], at))
-    count = store.query("SELECT COUNT(*) n FROM incident_runs WHERE incident_id=?", (iid,))[0]["n"]
+    store.execute("INSERT INTO incident_runs(incident_id, trace_id, at) VALUES (?,?,?) "
+                  "ON CONFLICT (incident_id, trace_id) DO UPDATE SET at=excluded.at",
+                  (iid, report["trace_id"], at))
+    summary = store.query("SELECT COUNT(*) n, MIN(at) first_seen, MAX(at) last_seen "
+                          "FROM incident_runs WHERE incident_id=?", (iid,))[0]
+    count = summary["n"]
     hour = store.query("SELECT COUNT(*) n FROM incident_runs WHERE incident_id=? AND at>=?",
                        (iid, at - 3600 * 10 ** 9))[0]["n"]
     inc = store.query("SELECT * FROM incidents WHERE id=?", (iid,))[0]
     sev = _severity(inc["category"], count, hour)
-    if SEVERITY_ORDER.index(sev) > SEVERITY_ORDER.index(inc["severity"]):
+    if not linked and SEVERITY_ORDER.index(sev) > SEVERITY_ORDER.index(inc["severity"]):
         _event(store, iid, "escalated", {"from": inc["severity"], "to": sev, "runs": count})
         events.append("incident.escalated")
     else:
         sev = inc["severity"]
-    store.execute("UPDATE incidents SET run_count=?, last_seen=CASE WHEN last_seen > ? THEN last_seen ELSE ? END, "
-                  "severity=? WHERE id=?", (count, at, at, sev, iid))
+    store.execute("UPDATE incidents SET run_count=?, first_seen=?, last_seen=?, severity=? WHERE id=?",
+                  (count, summary["first_seen"], summary["last_seen"], sev, iid))
     return {"incident": get(store, iid, with_timeline=False), "events": events}
 
 

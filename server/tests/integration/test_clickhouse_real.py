@@ -79,6 +79,39 @@ def test_redelivered_spans_are_read_once(router):
     assert len(r.get(t)) == len(spans)
 
 
+def test_late_span_and_correction_recompute_after_metadata_rollback(router, tmp_path, monkeypatch):
+    from tracedown_server.enterprise.clickhouse import HybridStore
+    from tracedown_server.pipeline import Pipeline
+
+    cfg, r = router
+    store = HybridStore(str(tmp_path / "meta.db"), r)
+    ingest = Pipeline(store)
+    t = uuid.uuid4().hex
+    child, root = _run(t, n=2, err_at=1)
+    assert ingest.process_spans("acme-eu", [root])["analyzed"] == []
+
+    def fail_metadata(*args):
+        raise RuntimeError("metadata write interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_refresh_run", fail_metadata)
+        with pytest.raises(RuntimeError, match="metadata write interrupted"):
+            ingest.process_spans("acme-eu", [child])
+    assert store.trace_project(t) == "acme-eu"
+    assert ingest.process_spans("acme-eu", [child])["analyzed"] == [t]
+    corrected = {**child, "end_time": None, "status": {"code": "OK", "message": ""}}
+    assert ingest.process_spans("acme-eu", [corrected])["analyzed"] == []
+    assert ingest.process_spans("acme-eu", [corrected])["analyzed"] == []
+    assert store.get_findings(t)["findings"] == []
+    assert store.get_run(t)["outcome"] == "success"
+    assert store.tool_stats("acme-eu")[0]["errors"] == 0
+    assert store.tool_stats("acme-eu")[0]["calls"] == 1
+    fresh = type(r)(cfg)
+    assert {s["span_id"]: s for s in fresh.get(t)}[child["span_id"]] == corrected
+    db = r.for_project("acme-eu")
+    assert int(db.client.query(f"SELECT count() AS n FROM {db.db}.spans")[0]["n"]) == 3
+
+
 def test_ttl_drops_expired_partitions(router):
     from tracedown_server.enterprise.clickhouse import ClickHouseSpans, HttpClient
     db = "it_ttl_" + uuid.uuid4().hex[:8]

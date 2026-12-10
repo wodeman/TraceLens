@@ -8,6 +8,25 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List
 
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS otlp_forwarded (
+    trace_id TEXT NOT NULL,
+    span_id  TEXT NOT NULL,
+    PRIMARY KEY (trace_id, span_id)
+);
+"""
+
+
+def claim_spans(store, trace_id: str, spans: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Reserve each span once, before best-effort forwarding outside the transaction."""
+    sent = {r["span_id"] for r in store.query("SELECT span_id FROM otlp_forwarded WHERE trace_id=?", (trace_id,))}
+    pending = [s for s in spans if s["span_id"] not in sent]
+    for i in range(0, len(pending), 300):
+        ids = [s["span_id"] for s in pending[i:i + 300]]
+        store.execute("INSERT INTO otlp_forwarded(trace_id, span_id) VALUES " + ",".join(["(?,?)"] * len(ids)),
+                      [value for sid in ids for value in (trace_id, sid)])
+    return pending
+
 
 def to_otlp_json(spans: List[Dict[str, Any]], service_name: str = "agent") -> Dict[str, Any]:
     """Convert TDN spans to an OTLP/JSON ExportTraceServiceRequest body.

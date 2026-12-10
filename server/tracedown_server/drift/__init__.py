@@ -80,7 +80,8 @@ def build_profile(spans: List[Dict[str, Any]], findings: Optional[Dict[str, Any]
                           for s in tools if s["status"]["code"] == "ERROR")
     tokens = sum(int(s["attributes"].get("gen_ai.usage.input_tokens") or 0) +
                  int(s["attributes"].get("gen_ai.usage.output_tokens") or 0) for s in llm)
-    outcome = ra.get("tdn.run.outcome") or ("failure" if root["status"]["code"] == "ERROR" else "success")
+    outcome = ra.get("tdn.run.outcome") or (
+        "failure" if any(s["status"]["code"] == "ERROR" for s in spans) else "success")
     return {
         "dims": dims,
         "tool_schemas": schemas,
@@ -305,11 +306,17 @@ def list_reports(store, agent: Optional[str] = None, verdict: Optional[str] = No
 
 
 def scan(store, agent: str, project: Optional[str] = None, min_runs: int = 20) -> List[Dict[str, Any]]:
+    with store.transaction() as writer:
+        return scan_in_transaction(writer, agent, project, min_runs)
+
+
+def scan_in_transaction(store, agent: str, project: Optional[str], min_runs: int) -> List[Dict[str, Any]]:
     """Compare the newest value of each dimension against the one before it.
 
     Writes a report once per (agent, dimension, baseline, candidate) pair when both
     cohorts have ``min_runs`` runs, and rewrites it as more runs arrive.
     """
+    store.lock("drift", project, agent)
     written = []
     for dim in DIMENSIONS:
         vals = values(store, agent, dim, project)
@@ -320,11 +327,13 @@ def scan(store, agent: str, project: Optional[str] = None, min_runs: int = 20) -
             continue
         existing = store.query("SELECT report FROM drift_reports WHERE project IS ? AND agent=? AND dimension=? "
                                "AND baseline=? AND candidate=?", (project, agent, dim, prev["value"], new["value"]))
-        if existing and json.loads(existing[0]["report"])["runs"]["b"] == new["runs"]:
-            continue
         rep = compare(cohort(store, agent, dim, prev["value"], project), cohort(store, agent, dim, new["value"], project),
                       dimension=dim, baseline_value=prev["value"], candidate_value=new["value"], agent=agent,
                       min_runs=min_runs)
-        rep["previous_verdict"] = json.loads(existing[0]["report"])["verdict"] if existing else None
+        previous = json.loads(existing[0]["report"]) if existing else {}
+        previous.pop("previous_verdict", None)
+        if previous == rep:
+            continue
+        rep["previous_verdict"] = previous.get("verdict")
         written.append(save_report(store, rep, project))
     return written
