@@ -370,6 +370,18 @@ class PostgresStore:
             rows = c.execute("SELECT * FROM spans WHERE trace_id=%s ORDER BY start_time, span_id", (trace_id,)).fetchall()
         return [self._span_row(r) for r in rows]
 
+    def get_spans_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
+        ids = list(set(trace_ids))
+        if not ids:
+            return {}
+        with self._pool.connection() as c:
+            rows = c.execute("SELECT * FROM spans WHERE trace_id = ANY(%s) "
+                             "ORDER BY trace_id, start_time, span_id", (ids,)).fetchall()
+        spans: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            spans.setdefault(r["trace_id"], []).append(self._span_row(r))
+        return spans
+
     def get_run(self, trace_id: str) -> Optional[Dict[str, Any]]:
         with self._pool.connection() as c:
             r = c.execute("SELECT * FROM runs WHERE trace_id=%s", (trace_id,)).fetchone()
@@ -401,6 +413,14 @@ class PostgresStore:
         with self._pool.connection() as c:
             r = c.execute("SELECT report FROM findings WHERE trace_id=%s", (trace_id,)).fetchone()
         return _loads(r["report"]) if r else None
+
+    def get_findings_batch(self, trace_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+        ids = list(set(trace_ids))
+        if not ids:
+            return {}
+        with self._pool.connection() as c:
+            rows = c.execute("SELECT trace_id, report FROM findings WHERE trace_id = ANY(%s)", (ids,)).fetchall()
+        return {r["trace_id"]: _loads(r["report"]) for r in rows}
 
     def tool_stats(self, project: Optional[str] = None, since_ns: Optional[int] = None) -> List[Dict[str, Any]]:
         q = ("SELECT attributes->>'gen_ai.tool.name' AS tool, status_code, "

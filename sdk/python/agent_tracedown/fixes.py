@@ -3,7 +3,7 @@
     results = tdn.try_fixes(trace_id, agent=lambda: calendar_agent(),
                             tools={"calendar_create_event": fake_create_event})
     for r in results:
-        print(r["verdict"], r["change"])   # works / does_not_work / blocked / not_tried
+        print(r["verdict"], r["change"])   # works / does_not_work / blocked / diverged / not_tried
 
     report = tdn.confirm_cause(trace_id, corrected='{"start": "2026-11-06T15:00:00-05:00"}',
                                agent=lambda: calendar_agent(),
@@ -88,9 +88,9 @@ def confirm_cause(trace_id: str, corrected: Union[str, Dict[str, Any], Callable[
         raise ValueError(f"step {step} is not a model step")
     overrides: Dict[str, Any] = {"llm_fn": _as_llm_fn(corrected), "steps": [step],
                                  "tools": dict(tools or {}), "live_tools": list(live_tools or [])}
-    results, blocked = _replay_and_check(base, key, trace_id, bundle, step, overrides, agent, test, tries)
-    if blocked:
-        return {"verdict": "blocked", "passed": False, "tries": results, "step": step, "summary": blocked}
+    results, stopped = _replay_and_check(base, key, trace_id, bundle, step, overrides, agent, test, tries)
+    if stopped is not None:
+        return {"verdict": "blocked", "passed": False, "tries": results, "step": step, "summary": str(stopped)}
     ok = sum(1 for r in results if r.get("passed"))
     passed = ok == len(results)
     return {
@@ -103,7 +103,7 @@ def confirm_cause(trace_id: str, corrected: Union[str, Dict[str, Any], Callable[
 
 
 def _replay_and_check(base, key, trace_id, bundle, step, overrides, agent, test, tries):
-    """Replay ``tries`` times and check each replay. Returns (checks, blocked message or None)."""
+    """Return completed checks and any exception that stopped the replay."""
     results: List[Dict[str, Any]] = []
     for _ in range(max(1, tries)):
         user_passed: Optional[bool] = None
@@ -111,8 +111,8 @@ def _replay_and_check(base, key, trace_id, bundle, step, overrides, agent, test,
             rp = tracer._pending_replay.get()
             try:
                 value = agent()
-            except tracer.SideEffectBlocked as exc:
-                return results, str(exc)
+            except (tracer.SideEffectBlocked, tracer.ReplayDivergence) as exc:
+                return results, exc
             except Exception:  # noqa: BLE001 - the replay's own analysis reports the error
                 value, user_passed = None, (False if test else None)
             else:
@@ -143,7 +143,7 @@ def try_fixes(trace_id: str, agent: Callable[[], Any], *,
     prompt, an outdated or injected document left out) is replayed ``tries`` times; it
     ``works`` only if every replay passes the fix check. Other suggestions come back as
     ``not_tried``, with what to change. Returns the suggestions, most likely first, each with
-    ``verdict``: works, does_not_work, blocked or not_tried.
+    ``verdict``: works, does_not_work, blocked, diverged or not_tried.
     """
     base, key = _endpoint(endpoint, api_key)
     suggestions = _call(base, key, "GET", f"/api/v1/runs/{trace_id}/suggestions")["suggestions"]
@@ -158,10 +158,14 @@ def try_fixes(trace_id: str, agent: Callable[[], Any], *,
         bundle = bundle or tracer.fetch_bundle(base, trace_id, key)
         overrides = {**attempt["overrides"], "tools": dict(tools or {}), "live_tools": list(live_tools or []),
                      "suggestion": s["key"]}
-        results, blocked = _replay_and_check(base, key, trace_id, bundle, attempt["from_step"], overrides,
-                                             agent, test, tries)
-        if blocked:
-            out.append({**s, "verdict": "blocked", "checks": results, "summary": blocked})
+        results, stopped = _replay_and_check(
+            base, key, trace_id, bundle, attempt["from_step"], overrides, agent, test, tries)
+        if isinstance(stopped, tracer.ReplayDivergence):
+            out.append({**s, "verdict": "diverged", "checks": results,
+                        "summary": f"Replay prefix diverged: {stopped}"})
+            continue
+        if stopped is not None:
+            out.append({**s, "verdict": "blocked", "checks": results, "summary": str(stopped)})
             continue
         ok = sum(1 for r in results if r.get("passed"))
         works = ok == len(results)

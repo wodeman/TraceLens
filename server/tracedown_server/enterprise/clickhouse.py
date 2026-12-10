@@ -41,8 +41,14 @@ class HttpClient:
         self.url, self.user, self.password, self.timeout = url.rstrip("/"), user, password, timeout
 
     def _post(self, sql: str, body: bytes = b"") -> str:
-        params = urllib.parse.urlencode({"query": sql, "output_format_json_quote_64bit_integers": 0})
-        req = urllib.request.Request(f"{self.url}/?{params}", data=body, method="POST",
+        params = {"output_format_json_quote_64bit_integers": "0"}
+        if body:
+            params["query"] = sql
+        else:
+            # Batch reads can exceed the request-line limit when SQL goes in the URL.
+            body = sql.encode()
+        query = urllib.parse.urlencode(params)
+        req = urllib.request.Request(f"{self.url}/?{query}", data=body, method="POST",
                                      headers={"X-ClickHouse-User": self.user, "X-ClickHouse-Key": self.password})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             return r.read().decode()
@@ -139,15 +145,23 @@ class ClickHouseSpans:
         return len(rows)
 
     def get(self, trace_id: str) -> List[Dict[str, Any]]:
+        return self.get_batch([trace_id]).get(trace_id, [])
+
+    def get_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
+        ids = ", ".join(_q(trace_id) for trace_id in set(trace_ids))
+        if not ids:
+            return {}
         rows = self.client.query(
             f"SELECT *, toUnixTimestamp64Nano(start_time) AS st, toUnixTimestamp64Nano(end_time) AS et "
-            f"FROM {self.db}.spans WHERE trace_id = {_q(trace_id)} ORDER BY step, start_time")
-        out, seen = [], set()
+            f"FROM {self.db}.spans WHERE trace_id IN ({ids}) ORDER BY trace_id, step, start_time")
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        seen = set()
         for r in rows:
-            if r["span_id"] in seen:  # an exporter retry may insert a span twice
+            key = (r["trace_id"], r["span_id"])
+            if key in seen:  # an exporter retry may insert a span twice
                 continue
-            seen.add(r["span_id"])
-            out.append({
+            seen.add(key)
+            out.setdefault(r["trace_id"], []).append({
                 "trace_id": r["trace_id"], "span_id": r["span_id"], "parent_span_id": r["parent_span_id"] or None,
                 "name": r["name"], "kind": r["kind"], "start_time": int(r["st"]), "end_time": int(r["et"]),
                 "status": {"code": r["status_code"], "message": r["status_message"]},
@@ -204,6 +218,26 @@ class ClusterRouter:
                 return rows
         return []
 
+    def get_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
+        by_home: Dict[str, set[str]] = {}
+        cold = set()
+        for trace_id in set(trace_ids):
+            home = self._trace_home.get(trace_id)
+            if home is None:
+                cold.add(trace_id)
+            else:
+                by_home.setdefault(home, set()).add(trace_id)
+
+        out = {}
+        for name, backend in self.backends.items():
+            ids = by_home.get(name, set()) | cold
+            if ids:
+                found = backend.get_batch(ids)
+                out.update(found)
+                # Cold lookups use the first cluster containing a trace, like get().
+                cold.difference_update(found)
+        return out
+
 
 class ClickHouseSpansMixin:
     """Spans in ClickHouse, everything else in the relational store it is mixed into.
@@ -224,6 +258,9 @@ class ClickHouseSpansMixin:
 
     def get_spans(self, trace_id: str) -> List[Dict[str, Any]]:
         return self.router.get(trace_id)
+
+    def get_spans_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
+        return self.router.get_batch(trace_ids)
 
     def tool_stats(self, project: Optional[str] = None, since_ns: Optional[int] = None) -> List[Dict[str, Any]]:
         backends = [self.router.for_project(project)] if project else list(self.router.backends.values())

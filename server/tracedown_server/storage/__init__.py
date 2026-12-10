@@ -211,6 +211,19 @@ class SQLiteStore:
                 "SELECT * FROM spans WHERE trace_id=? ORDER BY start_time, span_id", (trace_id,)).fetchall()
         return [self._span_row(r) for r in rows]
 
+    def get_spans_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
+        ids = list(set(trace_ids))
+        if not ids:
+            return {}
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM spans WHERE trace_id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY trace_id, start_time, span_id", (json.dumps(ids),)).fetchall()
+        spans: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            spans.setdefault(r["trace_id"], []).append(self._span_row(r))
+        return spans
+
     def get_run(self, trace_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             r = self._db.execute("SELECT * FROM runs WHERE trace_id=?", (trace_id,)).fetchone()
@@ -243,6 +256,16 @@ class SQLiteStore:
         with self._lock:
             r = self._db.execute("SELECT report FROM findings WHERE trace_id=?", (trace_id,)).fetchone()
         return json.loads(r["report"]) if r else None
+
+    def get_findings_batch(self, trace_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+        ids = list(set(trace_ids))
+        if not ids:
+            return {}
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT trace_id, report FROM findings WHERE trace_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(ids),)).fetchall()
+        return {r["trace_id"]: json.loads(r["report"]) for r in rows}
 
     def tool_stats(self, project: Optional[str] = None, since_ns: Optional[int] = None) -> List[Dict[str, Any]]:
         """Per tool: calls, errors, error rate, latency p50/p95 (ms)."""

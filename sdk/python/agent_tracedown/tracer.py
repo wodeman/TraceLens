@@ -63,6 +63,10 @@ def init(project: str = "default", endpoint: Optional[str] = None, api_key: Opti
 class ReplayDivergence(RuntimeError):
     """Raised when a replayed run stops matching the recording before the live point."""
 
+    def __init__(self, message: str, *, step: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.step = step
+
 
 @dataclass
 class _Replay:
@@ -77,22 +81,26 @@ class _Replay:
     first_divergence: Optional[int] = None
     runs: List[str] = field(default_factory=list)  # trace ids of the runs this replay drove
 
-    def recorded_for(self, step: int, kind: str) -> Optional[Dict[str, Any]]:
+    def in_prefix(self, step: int) -> bool:
+        return self.mode == "from-step" and step < (self.from_step or 0)
+
+    def recorded_for(self, step: int, kind: str, name: str) -> Optional[Dict[str, Any]]:
         if self.mode == "full":
             return None
         rec = self.steps.get(step)
-        must_record = self.mode == "exact" or (self.mode == "from-step" and step < (self.from_step or 0))
+        must_record = self.mode == "exact" or self.in_prefix(step)
         if rec is None or rec["kind"] != kind:
             if must_record:
                 # The agent did something the recording does not have at this step. Running it
                 # live would execute real side effects in a replay that promised none.
-                found = f"a {rec['kind']} step ({rec['name']})" if rec else "nothing"
-                raise ReplayDivergence(f"step {step}: the agent made a {kind} call where the recording has {found}")
+                found = f"{rec['kind']} step ({rec['name']})" if rec else "no recorded step"
+                raise ReplayDivergence(
+                    f"step {step}: expected {found}, got {kind} step ({name})", step=step)
             return None
         if self.mode == "exact":
             return rec
         if self.mode == "from-step":
-            return rec if step < (self.from_step or 0) else None
+            return rec if self.in_prefix(step) else None
         if self.mode == "swap":
             return None if kind == "llm" else rec
         return None
@@ -149,9 +157,9 @@ def _put_blob(state: _RunState, value: Any) -> str:
     return d
 
 
-def _get_blob(blobs: Dict[str, str], d: Optional[str]) -> Any:
+def _get_blob(blobs: Dict[str, str], d: Optional[str], step: int) -> Any:
     if d is None or d not in blobs:
-        raise ReplayDivergence(f"recorded payload {d} is missing; was content capture off?")
+        raise ReplayDivergence(f"step {step}: recorded payload {d} is missing; was content capture off?", step=step)
     return json.loads(blobs[d])
 
 
@@ -336,17 +344,30 @@ def _replayable(span: Optional[Span], kind: str, input_value: Any) -> Optional[A
         return None
     rp = state.replay
     step = span.attributes["tdn.step"]
-    rec = rp.recorded_for(step, kind)
+    rec = rp.recorded_for(step, kind, span.name)
     if rec is None:
         rp.live.append(step)
         span.set("tdn.replay.source", "live")
         return None
-    if rec.get("input_digest") and rec["input_digest"] != span.input_digest:
+    if rp.in_prefix(step):
+        if rec["name"] != span.name:
+            raise ReplayDivergence(
+                f"step {step}: expected span {rec['name']!r}, got {span.name!r}", step=step)
+        expected_tool = rec.get("attributes", {}).get("gen_ai.tool.name")
+        actual_tool = span.attributes.get("gen_ai.tool.name")
+        if kind == "tool" and expected_tool is not None and expected_tool != actual_tool:
+            raise ReplayDivergence(
+                f"step {step}: expected tool {expected_tool!r}, got {actual_tool!r}", step=step)
+        if rec.get("input_digest") != span.input_digest:
+            raise ReplayDivergence(
+                f"step {step} ({span.name}): expected input digest {rec.get('input_digest')!r}, "
+                f"got {span.input_digest!r}", step=step)
+    elif rec.get("input_digest") and rec["input_digest"] != span.input_digest:
         if rp.mode == "exact" or (kind == "llm" and not rp.overrides):
             # Nothing was meant to change, so the agent code itself changed.
             raise ReplayDivergence(
                 f"step {step} ({span.name}) input differs from the recording; "
-                "the agent changed before the replay point")
+                "the agent changed before the replay point", step=step)
         # A live step upstream changed this step's input: the recording no longer
         # applies, so run it live and note where the runs diverged.
         if rp.first_divergence is None:
@@ -359,7 +380,7 @@ def _replayable(span: Optional[Span], kind: str, input_value: Any) -> Optional[A
     # A step that failed has no output; the caller replays its recorded error.
     if rec.get("output_digest") is None and rec.get("status", {}).get("code") == "ERROR":
         return (None,)
-    return (_get_blob(rp.blobs, rec.get("output_digest")),)
+    return (_get_blob(rp.blobs, rec.get("output_digest"), step),)
 
 
 def _record_tool_error(rec_span: Dict[str, Any]) -> Optional[str]:
@@ -396,7 +417,7 @@ def llm_call(fn: Callable[..., Any], *, prompt: Any, model: str, provider: str =
     state = _run.get()
     rp = state.replay if state else None
     only = rp.overrides.get("steps") if rp and rp.overrides else None
-    if rp and rp.overrides and (only is None or state.step in only):
+    if rp and rp.overrides and not rp.in_prefix(state.step) and (only is None or state.step in only):
         model = rp.overrides.get("model", model)
         temperature = rp.overrides.get("temperature", temperature)
         prompt = rp.overrides.get("prompt", prompt)

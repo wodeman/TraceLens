@@ -4,6 +4,7 @@ import json
 import pytest
 
 import agent_tracedown as tdn
+from agent_tracedown import fixes
 from agent_tracedown.redaction import default_redactor
 
 
@@ -112,6 +113,62 @@ def test_swap_replay_runs_llm_live_and_tools_diverge_when_inputs_change(mem):
     assert root["attributes"]["tdn.replay.first_divergence"] == 2
     assert next(s for s in spans if s["kind"] == "llm")["attributes"]["gen_ai.request.model"] == "m2"
     assert json.loads(mem.blobs[root["output_digest"]]) == "BETA"
+
+
+@pytest.mark.parametrize(("name", "args", "message"), [
+    ("lookup", {"key": "beta"}, r"expected input digest 'sha256:.+', got 'sha256:.+'"),
+    ("rename", {"key": "alpha"}, "expected span 'execute_tool lookup', got 'execute_tool rename'"),
+])
+def test_from_step_rejects_changed_prefix_tool(mem, name, args, message):
+    with tdn.run("Bot") as run:
+        tdn.tool_call("lookup", {"key": "alpha"}, lambda key: "old result")
+    bundle = {"spans": mem.trace(run.trace_id), "blobs": dict(mem.blobs)}
+    calls = []
+
+    with tdn.replay(bundle, mode="from-step", from_step=2), pytest.raises(tdn.ReplayDivergence, match=message) as err:
+        with tdn.run("Bot"):
+            tdn.tool_call(name, args, lambda **kw: calls.append(kw), raise_on_error=False)
+    assert err.value.step == 1
+    assert calls == []
+
+
+def test_from_step_rejects_wrong_prefix_span_kind_before_llm_runs(mem):
+    with tdn.run("Bot") as run:
+        tdn.tool_call("lookup", {}, lambda: "recorded")
+    bundle = {"spans": mem.trace(run.trace_id), "blobs": dict(mem.blobs)}
+    calls = []
+
+    with tdn.replay(bundle, mode="from-step", from_step=2), pytest.raises(tdn.ReplayDivergence) as err:
+        with tdn.run("Bot"):
+            tdn.llm_call(lambda *_a, **_kw: calls.append("live"), prompt={}, model="m")
+    assert err.value.step == 1
+    assert str(err.value) == "step 1: expected tool step (execute_tool lookup), got llm step (chat m)"
+    assert calls == []
+
+
+def test_try_fixes_reports_prefix_divergence_without_checking_the_replay(mem, monkeypatch):
+    with tdn.run("Bot") as run:
+        tdn.tool_call("lookup", {"key": "old"}, lambda key: key)
+    bundle = {"spans": mem.trace(run.trace_id), "blobs": dict(mem.blobs)}
+    monkeypatch.setattr(fixes.tracer, "fetch_bundle", lambda *_: bundle)
+
+    def call(base, key, method, path):
+        assert path == f"/api/v1/runs/{run.trace_id}/suggestions"
+        return {"suggestions": [{"key": "fix", "try": {"from_step": 2, "overrides": {}}}]}
+
+    monkeypatch.setattr(fixes, "_call", call)
+    calls = []
+
+    def changed_agent():
+        with tdn.run("Bot"):
+            tdn.tool_call("lookup", {"key": "new"}, lambda **kw: calls.append(kw))
+
+    [result] = tdn.try_fixes(run.trace_id, changed_agent, endpoint="http://localhost")
+    assert result["verdict"] == "diverged"
+    assert result["checks"] == []
+    assert result["summary"].startswith("Replay prefix diverged: step 1")
+    assert "expected input digest" in result["summary"]
+    assert calls == []
 
 
 def test_exact_replay_detects_changed_agent_code(mem):

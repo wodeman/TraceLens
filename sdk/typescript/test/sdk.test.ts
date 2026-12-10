@@ -82,8 +82,8 @@ test("payload digests match the Python SDK byte for byte", () => {
   const value = { b: [1, 2.5, "x"], a: { "é": "naïve ☕ 😀", z: null, y: true }, "tab\t": "line\nbreak \"q\"" };
   const ts = tdn.canonicalJson(value);
   const py = execFileSync("python3", ["-c",
-    "import json,sys,hashlib; v=json.loads(sys.stdin.read()); t=json.dumps(v, sort_keys=True, default=str); print(t)"],
-    { input: JSON.stringify(value) }).toString().replace(/\n$/, "");
+    "import json,sys; v=json.loads(sys.stdin.buffer.read()); print(json.dumps(v, sort_keys=True, default=str))"],
+    { input: JSON.stringify(value), encoding: "utf8" }).trimEnd();
   assert.equal(ts, py);
 });
 
@@ -139,17 +139,60 @@ test("exact replay detects changed agent code", async () => {
   })), tdn.ReplayDivergence);
 });
 
+for (const { name, key, message } of [
+  { name: "lookup", key: "beta", message: /expected input digest sha256:.+, got sha256:.+/ },
+  { name: "rename", key: "alpha", message: /expected span "execute_tool lookup", got "execute_tool rename"/ },
+]) {
+  test(`from-step rejects a prefix tool changed to ${name}(${key})`, async () => {
+    const tid = await tdn.run("Bot", async run => {
+      await tdn.toolCall("lookup", { key: "alpha" }, () => "old result");
+      return run.traceId;
+    });
+    let calls = 0;
+    const replay = tdn.replay(mem.bundle(tid), { mode: "from-step", fromStep: 2 }, () =>
+      tdn.run("Bot", () => tdn.toolCall(name, { key }, () => calls++, { raiseOnError: false })));
+    await assert.rejects(replay, { name: "ReplayDivergence", step: 1, message });
+    assert.equal(calls, 0);
+  });
+}
+
+test("from-step rejects the wrong prefix span kind before an LLM runs", async () => {
+  const tid = await tdn.run("Bot", async run => {
+    await tdn.toolCall("lookup", {}, () => "recorded");
+    return run.traceId;
+  });
+  let calls = 0;
+  const replay = tdn.replay(mem.bundle(tid), { mode: "from-step", fromStep: 2 }, () =>
+    tdn.run("Bot", () => tdn.llmCall(() => calls++, { model: "m", prompt: {} })));
+  await assert.rejects(replay, {
+    name: "ReplayDivergence", step: 1,
+    message: "step 1: expected tool step (execute_tool lookup), got llm step (chat m)",
+  });
+  assert.equal(calls, 0);
+});
+
 test("swap replay runs LLM steps live with the new model", async () => {
+  const lookups: string[] = [];
   const agentFn = () => tdn.run("Bot", async run => {
-    const a = await tdn.llmCall((_p, o) => ({ text: o.model }), { model: "old", prompt: "q" });
-    run.output(a);
+    const key = await tdn.llmCall<string>((_p, o) => o.model, { model: "old", prompt: "q" });
+    const value = await tdn.toolCall("lookup", { key }, args => {
+      lookups.push(args.key);
+      return args.key.toUpperCase();
+    });
+    run.output(value);
     return run.traceId;
   });
   const tid = await agentFn();
   const nid = await tdn.replay(mem.bundle(tid), { mode: "swap", overrides: { model: "new" } }, agentFn);
-  const llm = mem.trace(nid).find(s => s.kind === "llm")!;
+  const spans = mem.trace(nid);
+  const llm = spans.find(s => s.kind === "llm")!;
   assert.equal(llm.attributes["gen_ai.request.model"], "new");
   assert.equal(llm.attributes["tdn.replay.source"], "live");
+  const tool = spans.find(s => s.kind === "tool")!;
+  assert.equal(tool.attributes["tdn.replay.source"], "live-diverged");
+  assert.equal(root(spans).attributes["tdn.replay.first_divergence"], 2);
+  assert.equal(mem.blobs[root(spans).output_digest!], JSON.stringify("NEW"));
+  assert.deepEqual(lookups, ["old", "new"]);
 });
 
 test("stream mode exports steps as they finish, root last", async () => {

@@ -64,7 +64,7 @@ export function getConfig(): Config {
 
 /** Thrown when a replayed run stops matching the recording before the live point. */
 export class ReplayDivergence extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly step?: number) {
     super(message);
     this.name = "ReplayDivergence";
   }
@@ -95,21 +95,25 @@ class Replay {
   constructor(readonly sourceTraceId: string, readonly mode: ReplayMode, readonly fromStep: number | null,
               readonly overrides: ReplayOverrides, readonly steps: Map<number, SpanDict>, readonly blobs: Blobs) {}
 
-  recordedFor(step: number, kind: SpanKind): SpanDict | null {
+  inPrefix(step: number): boolean {
+    return this.mode === "from-step" && step < (this.fromStep ?? 0);
+  }
+
+  recordedFor(step: number, kind: SpanKind, name: string): SpanDict | null {
     if (this.mode === "full") return null;
     const rec = this.steps.get(step);
-    const mustRecord = this.mode === "exact" || (this.mode === "from-step" && step < (this.fromStep ?? 0));
+    const mustRecord = this.mode === "exact" || this.inPrefix(step);
     if (!rec || rec.kind !== kind) {
       if (mustRecord) {
         // The agent did something the recording does not have at this step. Running it
         // live would execute real side effects in a replay that promised none.
-        const found = rec ? `a ${rec.kind} step (${rec.name})` : "nothing";
-        throw new ReplayDivergence(`step ${step}: the agent made a ${kind} call where the recording has ${found}`);
+        const found = rec ? `${rec.kind} step (${rec.name})` : "no recorded step";
+        throw new ReplayDivergence(`step ${step}: expected ${found}, got ${kind} step (${name})`, step);
       }
       return null;
     }
     if (this.mode === "exact") return rec;
-    if (this.mode === "from-step") return step < (this.fromStep ?? 0) ? rec : null;
+    if (this.mode === "from-step") return this.inPrefix(step) ? rec : null;
     if (this.mode === "swap") return kind === "llm" ? null : rec;
     return null;
   }
@@ -176,8 +180,10 @@ export function currentTraceId(): string | null {
   return ctx().run?.traceId ?? null;
 }
 
-function getBlob(blobs: Blobs, d: string | null | undefined): unknown {
-  if (!d || !(d in blobs)) throw new ReplayDivergence(`recorded payload ${d} is missing; was content capture off?`);
+function getBlob(blobs: Blobs, d: string | null | undefined, step: number): unknown {
+  if (!d || !(d in blobs)) {
+    throw new ReplayDivergence(`step ${step}: recorded payload ${d} is missing; was content capture off?`, step);
+  }
   return JSON.parse(blobs[d]);
 }
 
@@ -352,18 +358,31 @@ function replayable(span: Span | null, kind: SpanKind): { value: unknown } | nul
   if (!span || !state?.replay) return null;
   const rp = state.replay;
   const step = span.attributes["tdn.step"] as number;
-  const rec = rp.recordedFor(step, kind);
+  const rec = rp.recordedFor(step, kind, span.name);
   if (!rec) {
     rp.live.push(step);
     span.set("tdn.replay.source", "live");
     return null;
   }
-  if (rec.input_digest && rec.input_digest !== span.inputDigest) {
+  if (rp.inPrefix(step)) {
+    if (rec.name !== span.name) {
+      throw new ReplayDivergence(`step ${step}: expected span "${rec.name}", got "${span.name}"`, step);
+    }
+    const expectedTool = rec.attributes["gen_ai.tool.name"];
+    const actualTool = span.attributes["gen_ai.tool.name"];
+    if (kind === "tool" && expectedTool != null && expectedTool !== actualTool) {
+      throw new ReplayDivergence(`step ${step}: expected tool "${expectedTool}", got "${actualTool}"`, step);
+    }
+    if ((rec.input_digest ?? null) !== span.inputDigest) {
+      throw new ReplayDivergence(`step ${step} (${span.name}): expected input digest ${rec.input_digest ?? null}, ` +
+        `got ${span.inputDigest}`, step);
+    }
+  } else if (rec.input_digest && rec.input_digest !== span.inputDigest) {
     const hasOverrides = Object.keys(rp.overrides).length > 0;
     if (rp.mode === "exact" || (kind === "llm" && !hasOverrides)) {
       // Nothing was meant to change, so the agent code itself changed.
       throw new ReplayDivergence(`step ${step} (${span.name}) input differs from the recording; ` +
-        "the agent changed before the replay point");
+        "the agent changed before the replay point", step);
     }
     // A live step upstream changed this step's input: run it live and note the divergence.
     if (rp.firstDivergence === null) rp.firstDivergence = step;
@@ -375,7 +394,7 @@ function replayable(span: Span | null, kind: SpanKind): { value: unknown } | nul
   span.set("tdn.replay.source", "recorded");
   // A step that failed has no output; the caller replays its recorded error.
   if (!rec.output_digest && rec.status?.code === "ERROR") return { value: undefined };
-  return { value: getBlob(rp.blobs, rec.output_digest) };
+  return { value: getBlob(rp.blobs, rec.output_digest, step) };
 }
 
 export interface LlmUsage { input_tokens?: number; output_tokens?: number }
@@ -403,7 +422,7 @@ export async function llmCall<R = LlmResult>(fn: LlmFn, opts: LlmCallOptions): P
   const state = ctx().run;
   const rp = state?.replay;
   let { model, temperature, prompt } = opts;
-  if (rp && state && Object.keys(rp.overrides).length) {
+  if (rp && state && !rp.inPrefix(state.step) && Object.keys(rp.overrides).length) {
     const only = rp.overrides.steps;
     if (!only || only.includes(state.step)) {
       model = rp.overrides.model ?? model;

@@ -50,6 +50,9 @@ def test_projects_are_routed_to_their_cluster_and_read_back(router, tmp_path):
     store.put_spans("acme-us", _run(us))
     store.put_spans("acme-eu", _run(eu, err_at=2))
     assert len(store.get_spans(us)) == 4 and len(store.get_spans(eu)) == 4
+    # A full graph page must fit in one batch across the HTTP interface.
+    ids = [us, eu, *(f"{i:032x}" for i in range(1998))]
+    assert store.get_spans_batch(ids) == {t: store.get_spans(t) for t in (us, eu)}
     db = cfg["clusters"]["us"]["database"]
     in_us = HttpClient(URLS[0]).query(f"SELECT count() AS n FROM {db}.spans WHERE trace_id = '{eu}'")[0]["n"]
     in_eu = HttpClient(URLS[1]).query(f"SELECT count() AS n FROM {db}.spans WHERE trace_id = '{eu}'")[0]["n"]

@@ -422,9 +422,10 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
         need(p, "runs:read", project)
         runs = [r for r in store.list_runs(project, agent, outcome, limit, offset) if visible(p, r["project"])]
         prices = analytics.get_prices(store)
+        findings = store.get_findings_batch([r["trace_id"] for r in runs])
         for r in runs:
             r.update(pricing.run_cost_from_profile(r.get("profile"), prices, r.get("started_at")))
-            f = store.get_findings(r["trace_id"])
+            f = findings.get(r["trace_id"])
             r["root_cause"] = f["root_cause"] if f else None
             r["fault"] = f.get("fault") if f else None
             claims = ((r.get("profile") or {}).get("features") or {}).get("claims")
@@ -596,9 +597,12 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
         runs = [r for r in store.list_runs(project, agent, None, limit, 0)
                 if visible(p, r["project"]) and not r["replay_of"]]
         visible_ids = tuple(r["trace_id"] for r in runs)
-        return cached("agent_graph", lambda: merge_graphs([build_graph(store.get_spans(t)) for t in visible_ids],
-                                                          runs=len(visible_ids)),
-                      project=project, args=(agent, visible_ids))
+
+        def graph():
+            spans = store.get_spans_batch(visible_ids)
+            return merge_graphs([build_graph(spans.get(t, [])) for t in visible_ids], runs=len(visible_ids))
+
+        return cached("agent_graph", graph, project=project, args=(agent, visible_ids))
 
     @api.get("/live", tags=["visualization"])
     def live(request: Request, project: Optional[str] = None, p: Principal = Depends(principal)):
