@@ -1,5 +1,5 @@
 import { Badge, verdictTone } from "@/components/ui/badge";
-import type { Fault } from "@/lib/types";
+import type { FaultPreview } from "@/lib/types";
 
 const LABEL: Record<string, string> = { agent: "Agent", user: "User", unfinished: "Unfinished", unclear: "Unclear" };
 const HELP: Record<string, string> = {
@@ -9,8 +9,8 @@ const HELP: Record<string, string> = {
   unclear: "No evidence for either side",
 };
 
-export function VerdictBadge({ fault }: { fault: Fault | null | undefined }) {
-  if (!fault) return <span className="text-muted">—</span>;
+export function VerdictBadge({ fault }: { fault: FaultPreview | null | undefined }) {
+  if (!fault?.verdict) return <span className="text-muted">—</span>;
   return <Badge tone={verdictTone(fault.verdict)} title={HELP[fault.verdict] || ""}>{LABEL[fault.verdict] || fault.verdict}</Badge>;
 }
 export const verdictHelp = HELP;

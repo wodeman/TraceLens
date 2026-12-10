@@ -4,7 +4,7 @@ import { useRouteId } from "@/lib/route";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, GitCompare, Sparkles } from "lucide-react";
 import { api, useApi } from "@/lib/api";
-import type { Claims, RunDetail } from "@/lib/types";
+import type { Claims, Report, RunDetail, RunList } from "@/lib/types";
 import { ms, num, runCost, short, when } from "@/lib/format";
 import { stepOf } from "@/lib/kinds";
 import { Badge, outcomeTone } from "@/components/ui/badge";
@@ -29,7 +29,8 @@ export function RunDetailPage() {
   const [tab, setTab] = useState("graph");
   const [analyzing, setAnalyzing] = useState(false);
   const claims = useApi<Claims>(tab === "claims" ? `/runs/${id}/claims` : null);
-  const replays = useApi<{ runs: { trace_id: string; replay_of: string | null; outcome: string }[] }>(data ? `/runs?agent=${encodeURIComponent(data.run.agent_name)}&limit=200` : null);
+  const run = data?.run;
+  const replays = useApi<RunList>(run?.agent_name != null ? `/runs?agent=${encodeURIComponent(run.agent_name)}&limit=200` : null);
 
   const report = data?.findings || null;
   const findings = report?.findings || [];
@@ -48,30 +49,31 @@ export function RunDetailPage() {
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Loading rows={10} />;
   if (!data) return null;
-  const run = data.run;
 
   const select = (spanId: string) => { setSelected(spanId); if (tab !== "graph" && tab !== "timeline") setTab("graph"); };
   const selectStep = (step: number) => { const s = data.spans.find(x => stepOf(x) === step); if (s) select(s.span_id); };
-  const analyze = () => { setAnalyzing(true); api(`/runs/${id}/analyze`, { method: "POST" }).then(reload).finally(() => setAnalyzing(false)); };
+  const analyze = () => { setAnalyzing(true); api<Report>(`/runs/${id}/analyze`, { method: "POST" }).then(reload).finally(() => setAnalyzing(false)); };
 
   return (
     <div className="space-y-5">
       <div>
         <Link href="/runs" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft size={14} />Runs</Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-semibold">{run.agent_name}</h1>
-          <Badge tone={outcomeTone(run.outcome)}>{run.outcome}</Badge>
-          {run.replay_of && <Badge tone="accent">replay</Badge>}
+          <h1 className="text-3xl font-semibold">{run?.agent_name ?? id}</h1>
+          {run && <Badge tone={outcomeTone(run.outcome)}>{run.outcome}</Badge>}
+          {run?.replay_of && <Badge tone="accent">replay</Badge>}
         </div>
-        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-          <span className="font-mono">{run.trace_id}</span>
-          <span>{run.project}</span><span>{when(run.started_at)}</span>
-          <span className="tabular">{run.span_count} steps · {ms(run.duration_ms)} · {num((run.input_tokens || 0) + (run.output_tokens || 0))} tokens</span>
-          {run.cost_usd != null && <span className="tabular" title={run.cost_complete === false ? `${run.unpriced_calls} model call(s) have no known price and are not included` : "Cost of the model calls in this run"}>{runCost(run)}</span>}
-          {run.models?.length > 0 && <span>{run.models.join(", ")}</span>}
-        </div>
+        {run && (
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+            <span className="font-mono">{run.trace_id}</span>
+            <span>{run.project}</span><span>{when(run.started_at)}</span>
+            <span className="tabular">{run.span_count} steps · {ms(run.duration_ms)} · {num((run.input_tokens || 0) + (run.output_tokens || 0))} tokens</span>
+            {run.cost_usd != null && <span className="tabular" title={run.cost_complete === false ? `${run.unpriced_calls} model call(s) have no known price and are not included` : "Cost of the model calls in this run"}>{runCost(run)}</span>}
+            {run.models?.length > 0 && <span>{run.models.join(", ")}</span>}
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap gap-2">
-          {run.replay_of && <>
+          {run?.replay_of && <>
             <Link className="text-sm text-accent underline underline-offset-2" href={`/runs/${run.replay_of}`}>original run {short(run.replay_of)}</Link>
             <Link className="inline-flex items-center gap-1 text-sm text-accent underline underline-offset-2" href={`/diff?a=${run.replay_of}&b=${run.trace_id}`}><GitCompare size={13} />compare side by side</Link>
           </>}
@@ -83,7 +85,7 @@ export function RunDetailPage() {
         </div>
       </div>
 
-      {run.replay_of && <FixCheckBanner original={run.replay_of} replay={run.trace_id} />}
+      {run?.replay_of && <FixCheckBanner original={run.replay_of} replay={run.trace_id} />}
 
       {report?.stack_trace && (report.outcome === "failure" || findings.length > 0) ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -103,7 +105,7 @@ export function RunDetailPage() {
             )}
           </div>
         </div>
-      ) : run.outcome === "success" && !report ? (
+      ) : run?.outcome === "success" && !report ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-3 text-sm">
           <span>This run succeeded. Successful runs are analyzed on demand.</span>
           <Button size="sm" onClick={analyze} disabled={analyzing}><Sparkles size={13} />{analyzing ? "Analyzing…" : "Analyze anyway"}</Button>

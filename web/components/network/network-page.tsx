@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
-import type { AgentGraph, GraphNode, RunSummary } from "@/lib/types";
+import type { AgentGraph, GraphNode, RunList } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/ui/select";
 import { Empty, ErrorState, Loading } from "@/components/ui/states";
@@ -14,10 +14,12 @@ import { AgentNetwork } from "./agent-graph";
 export function NetworkPage() {
   const params = useSearchParams();
   const router = useRouter();
-  const runs = useApi<{ runs: RunSummary[] }>("/runs?limit=500");
+  const runs = useApi<RunList>("/runs?limit=500");
   const agents = useMemo(() => {
     const c = new Map<string, number>();
-    (runs.data?.runs || []).forEach(r => c.set(r.agent_name, (c.get(r.agent_name) || 0) + 1));
+    for (const { agent_name } of runs.data?.runs ?? []) {
+      if (agent_name) c.set(agent_name, (c.get(agent_name) || 0) + 1);
+    }
     return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
   }, [runs.data]);
   const agent = params.get("agent") || agents[0] || "";

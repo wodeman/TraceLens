@@ -1,18 +1,17 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import type { ReplayPlan } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 
-interface Plan { mode: string; from_step: number | null; steps: { step: number; kind: string; name: string; source: string }[]; recorded: number; live: number; replayable: boolean; missing_payload_steps: number[]; sdk_snippet: string }
-
 export function ReplayPlanner({ traceId, defaultStep, steps }: { traceId: string; defaultStep: number | null; steps: number[] }) {
   const [mode, setMode] = useState(defaultStep != null ? "from-step" : "exact");
   const [step, setStep] = useState<number | null>(defaultStep ?? steps[0] ?? null);
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [plan, setPlan] = useState<ReplayPlan | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const run = () => api<Plan>(`/runs/${traceId}/replay`, { method: "POST", body: JSON.stringify({ mode, from_step: mode === "from-step" ? step : null }) })
+  const run = () => api<ReplayPlan>(`/runs/${traceId}/replay`, { method: "POST", body: JSON.stringify({ mode, from_step: mode === "from-step" ? step : null }) })
     .then(p => { setPlan(p); setErr(null); }).catch(e => setErr(e.message));
   return (
     <div className="space-y-3">

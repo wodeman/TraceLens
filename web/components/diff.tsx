@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
-import type { Diff, RunSummary } from "@/lib/types";
+import type { Diff, RunList } from "@/lib/types";
 import { ago, short } from "@/lib/format";
 import { kindOf } from "@/lib/kinds";
 import { PageHeader } from "@/components/page-header";
@@ -34,7 +34,7 @@ export function DiffPage() {
   const router = useRouter();
   const a = params.get("a"), b = params.get("b");
   const diff = useApi<Diff>(a && b ? `/diff?a=${a}&b=${b}` : null);
-  const runs = useApi<{ runs: RunSummary[] }>("/runs?limit=200");
+  const runs = useApi<RunList>("/runs?limit=200");
   const [pa, setPa] = useState(""); const [pb, setPb] = useState("");
   const pairs = useMemo(() => (runs.data?.runs || []).filter(r => r.replay_of), [runs.data]);
   const all = runs.data?.runs || [];

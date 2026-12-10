@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { useApi } from "@/lib/api";
-import type { RunSummary } from "@/lib/types";
+import type { RunList } from "@/lib/types";
 import { ago, ms, num, pct, runCost, short } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/ui/select";
@@ -33,7 +33,7 @@ export function RunsPage() {
   if (project) q.set("project", project);
   if (agent) q.set("agent", agent);
   if (outcome) q.set("outcome", outcome);
-  const { data, error, loading, reload } = useApi<{ runs: RunSummary[] }>(`/runs?${q}`);
+  const { data, error, loading, reload } = useApi<RunList>(`/runs?${q}`);
   // filter choices: every project, and the agents in the chosen one
   const facets = useApi<{ projects: string[]; agents: string[] }>(`/facets${project ? `?project=${encodeURIComponent(project)}` : ""}`);
   const projects = facets.data?.projects || [];

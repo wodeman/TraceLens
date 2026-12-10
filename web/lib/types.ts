@@ -1,88 +1,9 @@
 // Shapes returned by the Tracedown API (server/tracedown_server/api).
 
-export type Outcome = "success" | "failure" | string;
+export type { Fault, FaultPreview, ReplayPlan, Report, RootCause, RunDetail, RunList, RunSummary, Span }
+  from "./api-types.generated";
 
-export interface RootCause {
-  id: string;
-  category: string;
-  label: string;
-  title: string;
-  span_id: string;
-  step: number | null;
-  confidence: number;
-  detector: string;
-  evidence: string[];
-  symptom: boolean;
-  caused_by: string | null;
-  score?: number;
-  root_cause?: boolean;
-}
-
-export interface RunSummary {
-  trace_id: string;
-  project: string;
-  agent_name: string;
-  outcome: Outcome;
-  error: string | null;
-  started_at: number; // unix ns
-  duration_ms: number;
-  span_count: number;
-  input_tokens: number;
-  output_tokens: number;
-  models: string[];
-  replay_of: string | null;
-  root_cause: RootCause | null;
-  hallucination_score: number | null;
-  fault?: Fault | null;
-  /** USD; null when no model call in the run has a known price */
-  cost_usd?: number | null;
-  /** false when some model calls had no known price (cost_usd then covers the priced ones) */
-  cost_complete?: boolean;
-  unpriced_calls?: number;
-}
-
-export interface Span {
-  trace_id: string;
-  span_id: string;
-  parent_span_id: string | null;
-  name: string;
-  kind: string;
-  start_time: number;
-  end_time: number | null;
-  status: { code: string; message: string };
-  attributes: Record<string, unknown>;
-  input_digest: string | null;
-  output_digest: string | null;
-  /** model calls only: USD, and whether the caller reported it or it was computed from tokens */
-  cost_usd?: number | null;
-  cost_source?: "reported" | "computed" | null;
-}
-
-export interface Fault {
-  verdict: "agent" | "user" | "unfinished" | "unclear";
-  confidence: number;
-  step: number | null;
-  reason: string;
-  hints?: string[];
-  source?: string;
-}
-
-export interface Report {
-  trace_id: string;
-  agent: string;
-  outcome: Outcome;
-  findings: RootCause[];
-  root_cause: RootCause | null;
-  dataflow: Record<string, string[]>;
-  fault?: Fault | null;
-  stack_trace: string;
-}
-
-export interface RunDetail {
-  run: RunSummary & { attributes?: Record<string, unknown>; profile?: Record<string, unknown> };
-  spans: Span[];
-  findings: Report | null;
-}
+export type Outcome = string;
 
 export interface GraphNode { id: string; type: string; label: string; calls: number; errors: number; runs?: number; error_rate?: number }
 export interface GraphEdge { source: string; target: string; calls: number; errors: number; steps?: number[]; kind?: string }
