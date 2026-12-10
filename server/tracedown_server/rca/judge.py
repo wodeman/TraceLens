@@ -16,11 +16,13 @@ explanation as evidence, and confidence capped at 0.9.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional
+from itertools import zip_longest
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 JudgeFn = Callable[[str], str]
 
@@ -33,6 +35,7 @@ CATEGORIES = {
     "other": "none of the above",
 }
 WEAK = 0.8  # call the judge when the best rule finding is below this score
+MAX_TRANSCRIPT_STEPS = 120
 
 
 def _clip(v: Any, n: int = 300) -> str:
@@ -40,10 +43,52 @@ def _clip(v: Any, n: int = 300) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def transcript(run, max_steps: int = 120) -> str:
-    """Compact, numbered view of the run. ``run`` is an ``rca.RunView``."""
+def _transcript_indices(run, limit: int, focus_steps, upstream_steps):
+    if len(run.spans) <= limit:
+        return range(len(run.spans))
+    if limit <= 0:
+        return ()
+
+    by_step: Dict[int, List[int]] = {}
+    for i, span in enumerate(run.spans):
+        by_step.setdefault(run.step(span), []).append(i)
+    errors = [i for i in range(len(run.spans) - 1, -1, -1)
+              if run.spans[i]["status"]["code"] == "ERROR"]
+    focus = [i for step in focus_steps for i in by_step.get(step, ())]
+    upstream = [i for step in upstream_steps for i in by_step.get(step, ())]
+    end = len(run.spans)
+    boundary = min(8, limit // 4)
+    evidence = [i for pair in zip_longest(upstream, errors[1:]) for i in pair if i is not None]
+    anchors = list(dict.fromkeys([*errors[:1], *focus, *evidence, end - 1, 0]))
+    selected = set(range(boundary)) | set(range(end - boundary, end))
+    # Include the salient spans first, then expand their neighborhoods together.
+    for radius in range(end):
+        for i in anchors:
+            for near in (i - radius, i + radius):
+                if 0 <= near < end:
+                    selected.add(near)
+                    if len(selected) == limit:
+                        return sorted(selected)
+    return sorted(selected)
+
+
+def transcript(run, max_steps: int = MAX_TRANSCRIPT_STEPS, *, focus_steps: Iterable[int] = (),
+               upstream_steps: Iterable[int] = ()) -> str:
+    """Keep original step numbers around failures, rule candidates, and upstream evidence."""
     lines = [f"REQUEST: {_clip(run.input(run.root), 600)}"]
-    for s in run.spans[:max_steps]:
+    indices = _transcript_indices(run, max_steps, focus_steps, upstream_steps)
+    next_index = 0
+
+    def omit(start, end):
+        first, last = run.step(run.spans[start]), run.step(run.spans[end - 1])
+        where = f"step {first}" if first == last else f"steps {first}–{last}"
+        lines.append(f"[Omitted {end - start} span(s) at {where}]")
+
+    for i in indices:
+        if i > next_index:
+            omit(next_index, i)
+        next_index = i + 1
+        s = run.spans[i]
         st = run.step(s)
         if s["kind"] == "llm":
             inp = run.input(s)
@@ -55,41 +100,52 @@ def transcript(run, max_steps: int = 120) -> str:
             text = out.get("text") if isinstance(out, dict) else out
             if text:
                 lines.append(f"[{st}] AGENT SAYS: {_clip(text, 400)}")
+            elif out:
+                lines.append(f"[{st}] LLM {s['name']}: {_clip(out, 400)}")
         elif s["kind"] == "tool":
             name = s["attributes"].get("gen_ai.tool.name", s["name"])
             res = s["status"]["message"] if s["status"]["code"] == "ERROR" else _clip(run.output(s), 250)
             lines.append(f"[{st}] TOOL {name}({_clip(run.input(s), 300)}) -> {res}")
-        elif s["kind"] in ("retrieval", "memory", "decision"):
+        elif s is not run.root:
             lines.append(f"[{st}] {s['kind'].upper()} {s['name']}: {_clip(run.output(s), 200)}")
+        if s["kind"] != "tool" and s["status"]["code"] == "ERROR":
+            lines.append(f"[{st}] ERROR {s['name']}: {_clip(s['status']['message'])}")
+    if next_index < len(run.spans):
+        omit(next_index, len(run.spans))
     lines.append(f"OUTCOME: {run.root['status']['message'] or run.root['attributes'].get('tdn.run.outcome')}")
     lines.append(f"FINAL REPLY: {_clip(run.output(run.root), 500)}")
     return "\n".join(lines)
 
 
-def build_prompt(run, candidates: List[Dict[str, Any]]) -> str:
+def build_prompt(run, candidates: List[Dict[str, Any]], *, upstream_steps=()) -> str:
+    candidates = candidates[:5]
     cats = "\n".join(f"- {k}: {v}" for k, v in CATEGORIES.items())
-    cand = "\n".join(f"- step {c['step']}: {c['label']} ({c['title'][:120]})" for c in candidates[:5]) or "- none"
+    cand = "\n".join(f"- step {c['step']}: {c['label']} ({c['title'][:120]})" for c in candidates) or "- none"
+    context = transcript(run, focus_steps=[c["step"] for c in candidates], upstream_steps=upstream_steps)
     return (
         "You are debugging a failed AI agent run. Find the EARLIEST step where the agent went wrong "
         "(the root cause, not where the failure became visible).\n\n"
         f"Categories:\n{cats}\n\nAutomatic checks flagged (may be wrong):\n{cand}\n\n"
-        f"Run transcript:\n{transcript(run)}\n\n"
+        f"Run transcript:\n{context}\n\n"
         'Answer with JSON only: {"step": <int>, "category": "<category>", "confidence": <0..1>, '
         '"explanation": "<one sentence>"}'
     )
 
 
 def parse(answer: str) -> Optional[Dict[str, Any]]:
-    m = re.search(r"\{.*\}", answer or "", re.S)
+    m = re.search(r"\{.*\}", answer, re.S) if isinstance(answer, str) else None
     if not m:
         return None
     try:
         d = json.loads(m.group(0))
-    except ValueError:
+        confidence = float(d.get("confidence", 0.5))
+    except (TypeError, ValueError, OverflowError):
         return None
-    if not isinstance(d.get("step"), int) or d.get("category") not in CATEGORIES:
+    if (type(d.get("step")) is not int or not isinstance(d.get("category"), str)
+            or d["category"] not in CATEGORIES or not math.isfinite(confidence)
+            or not isinstance(d.get("explanation", ""), str)):
         return None
-    d["confidence"] = max(0.0, min(float(d.get("confidence", 0.5)), 1.0))
+    d["confidence"] = max(0.0, min(confidence, 1.0))
     return d
 
 

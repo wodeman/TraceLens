@@ -447,6 +447,114 @@ def test_broken_or_nonsense_judge_never_breaks_analysis(mem):
     assert all(f["detector"] != "llm_judge" for f in rep3["findings"])
 
 
+@pytest.mark.parametrize("answer", [TimeoutError("request timed out"), "no JSON",
+                                    '{"step": 1, "category": "wrong_tool", "confidence": "unknown"}',
+                                    '{"step": 1, "category": "wrong_tool", "explanation": null}'])
+def test_judge_failure_without_rule_findings_has_no_root_cause(mem, caplog, answer):
+    trace = tdn.ManualTrace("InterruptedAgent")
+    trace.start("child", "invoke_agent Worker", "agent")
+    trace.end("child", error="worker dropped out")
+    trace.finish(error="task failed")
+    calls = []
+
+    def judge(prompt):
+        calls.append(prompt)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    report = analyze(mem.trace(trace.trace_id), mem.blobs, judge=judge)
+    assert calls[0].startswith("You are debugging")
+    assert report["findings"] == []
+    assert report["root_cause"] is None
+    assert trace.trace_id in caplog.text
+
+
+def test_long_trace_judges_see_failure_rule_candidate_and_upstream_steps(mem):
+    trace = tdn.ManualTrace("LongRunningAgent", input="Schedule the review")
+    for i in range(1, 201):
+        key = str(i)
+        if i == 42:
+            trace.start(key, "lookup", "llm")
+            trace.end(key, output={"text": '{"reference": "review-ref"}'})
+        elif i == 83:
+            trace.start(key, "pick a date", "decision", attrs={"tdn.decision.precondition_ok": False})
+            trace.end(key, output="pick Friday")
+        elif i == 174:
+            trace.start(key, "schedule", "agent", input={"reference": "review-ref"})
+            trace.end(key, error="review could not be scheduled")
+        else:
+            trace.start(key, "progress", "llm")
+            trace.end(key, output={"text": "Checking progress"})
+        trace.set(key, **{"tdn.step": i * 2})
+    trace.finish(error="task failed")
+    prompts = []
+
+    def judge(prompt):
+        prompts.append(prompt)
+        if "who caused the failure" in prompt:
+            return '{"fault": "agent", "confidence": 0.9, "explanation": "The worker stopped."}'
+        return '{"step": 348, "category": "incomplete_task", "confidence": 0.1}'
+
+    report = analyze(mem.trace(trace.trace_id), mem.blobs, judge=judge)
+    assert report["root_cause"]["step"] == 348
+    assert report["fault"]["source"] == "llm_judge"
+    assert len(prompts) == 2
+    for prompt in prompts:
+        assert "REQUEST: Schedule the review" in prompt
+        assert "[2] AGENT SAYS:" in prompt and "[400] AGENT SAYS:" in prompt
+        assert "[84] AGENT SAYS:" in prompt and "review-ref" in prompt
+        assert "[166] DECISION pick a date:" in prompt
+        assert "[348] ERROR schedule: review could not be scheduled" in prompt
+        assert "[Omitted " in prompt and "span(s) at steps " in prompt
+        transcript_steps = {line.split("]")[0] for line in prompt.splitlines()
+                            if line.startswith("[") and line[1].isdigit()}
+        assert len(transcript_steps) <= 120
+
+
+def test_structured_dataflow_beats_closer_text_substring(mem):
+    trace = tdn.ManualTrace("SchedulingAgent")
+    exact = trace.start("exact", "extract date", "llm")
+    trace.end("exact", output={"text": '{"start": "Friday"}'})
+    partial = trace.start("partial", "unrelated date", "llm")
+    trace.end("partial", output={"text": "Frid"})
+    tool = trace.start("tool", "create_event", "tool", input={"start": "Friday"},
+                       attrs={"tdn.tool.args_valid": False})
+    trace.end("tool", error="Friday is not a date")
+    trace.finish(error="event was not created")
+
+    spans = mem.trace(trace.trace_id)
+    report = analyze(spans, mem.blobs, judge=None)
+    assert report["root_cause"]["span_id"] == exact.span_id
+    assert "structured value match" in report["root_cause"]["evidence"][0]
+    assert report["dataflow"][tool.span_id] == sorted([exact.span_id, partial.span_id])
+
+    text_only = analyze([s for s in spans if s["span_id"] != exact.span_id], mem.blobs, judge=None)
+    assert text_only["root_cause"]["span_id"] == partial.span_id
+    assert "text substring" in text_only["root_cause"]["evidence"][0]
+    assert text_only["root_cause"]["score"] < report["root_cause"]["score"]
+
+
+def test_run_view_caches_decoded_payloads_and_handles_legacy_text(monkeypatch):
+    run = RunView([{"attributes": {}, "span_id": "root", "parent_span_id": None}],
+                  {"json": '{"ref": "abc"}', "text": "legacy text", "null": "null"})
+    loads = json.loads
+    decoded = []
+
+    def count_loads(raw):
+        decoded.append(raw)
+        return loads(raw)
+
+    monkeypatch.setattr(json, "loads", count_loads)
+    for _ in range(2):
+        assert run.input({"input_digest": "json"}) == {"ref": "abc"}
+        assert run.output({"output_digest": "json"}) == {"ref": "abc"}
+        assert run.payload("text") == "legacy text"
+        assert run.payload("null") is None
+        assert run.payload("missing") is None
+    assert decoded == ['{"ref": "abc"}', "legacy text", "null"]
+
+
 def test_point_of_no_return_on_outcome_failure(mem):
     tid = _failed_refund_run(mem)
     rep = analyze(mem.trace(tid), mem.blobs, judge=None)

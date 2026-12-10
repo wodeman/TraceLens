@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -32,7 +33,7 @@ def tracedown(bundle, judge=None):
 
 
 class CachedJudge:
-    """Wraps a judge so each (case, model) is asked once; answers are kept in data/."""
+    """Cache judge answers by case, model, and prompt in data/."""
 
     def __init__(self, spec: str):
         from tracedown_server.rca.judge import from_spec
@@ -44,15 +45,19 @@ class CachedJudge:
                 d = json.loads(line)
                 self.cache[d["key"]] = d["answer"]
         self.calls = 0
+        self.hits = 0
 
     def for_case(self, case_id: str):
         def call(prompt: str) -> str:
-            if case_id not in self.cache:
-                self.cache[case_id] = self.fn(prompt)
+            key = f"{case_id}:{hashlib.sha256(prompt.encode('utf-8')).hexdigest()}"
+            if key not in self.cache:
+                self.cache[key] = self.fn(prompt)
                 self.calls += 1
                 with open(self.path, "a") as f:
-                    f.write(json.dumps({"key": case_id, "answer": self.cache[case_id]}) + "\n")
-            return self.cache[case_id]
+                    f.write(json.dumps({"key": key, "answer": self.cache[key]}) + "\n")
+            else:
+                self.hits += 1
+            return self.cache[key]
         return call
 
 
@@ -166,7 +171,7 @@ def main():
     if args.judge:
         cj = CachedJudge(args.judge)
         res[f"tracedown + judge ({args.judge})"] = score(tracedown, cases, cj)
-        print(f"judge calls made: {cj.calls} (cached answers reused: {len(cj.cache) - cj.calls})")
+        print(f"judge calls made: {cj.calls} (cached answers reused: {cj.hits})")
     print(f"real failures · {args.file or 'split=' + args.split} · {len(cases)} runs "
           f"({res['tracedown']['with_step']} with a single cause step)\n")
     print(f"{'system':<28}{'loc@1':>8}{'loc@3':>8}{'category':>10}{'detected':>10}")

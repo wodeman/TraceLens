@@ -65,14 +65,18 @@ class RunView:
         self.spans = sorted(self.spans, key=lambda s: s["attributes"].get("tdn.step", 0))
         self.by_id = {s["span_id"]: s for s in self.spans}
         self.root = next((s for s in self.spans if not s["parent_span_id"]), self.spans[0])
+        self._payloads: Dict[str, Any] = {}
 
     def payload(self, digest: Optional[str]) -> Any:
         if not digest or digest not in self.blobs:
             return None
-        try:
-            return json.loads(self.blobs[digest])
-        except ValueError:
-            return self.blobs[digest]
+        if digest not in self._payloads:
+            raw = self.blobs[digest]
+            try:
+                self._payloads[digest] = json.loads(raw)
+            except ValueError:
+                self._payloads[digest] = raw
+        return self._payloads[digest]
 
     def input(self, span) -> Any:
         return self.payload(span.get("input_digest"))

@@ -12,6 +12,7 @@ skipped and the next finding used; with none left, the prediction is the last st
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -39,14 +40,15 @@ JUDGE = {"fn": None, "cache": {}, "path": None, "key": "", "lock": threading.Loc
 
 
 def _judge_for(case):
-    """A judge callable that answers from the cache, asking the model only once per log."""
+    """Build a judge callable that caches answers per log and prompt."""
     if JUDGE["fn"] is None:
         return None
-    key = f"{JUDGE['key']}:{case.get('id') or case.get('case_id') or id(case)}"
+    case_key = f"{JUDGE['key']}:{case.get('id') or case.get('case_id') or id(case)}"
 
     def call(prompt: str) -> str:
         if "who caused the failure" in prompt:  # fault verdict: not scored here
             return "{}"
+        key = f"{case_key}:{hashlib.sha256(prompt.encode('utf-8')).hexdigest()}"
         if key not in JUDGE["cache"]:
             for attempt in range(5):
                 try:
