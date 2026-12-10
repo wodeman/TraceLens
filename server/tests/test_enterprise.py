@@ -67,6 +67,7 @@ def test_rbac_keys_roles_and_project_isolation(mem):
     assert c.post(f"/api/v1/runs/{tid_a}/analyze", headers=H(viewer_a)).status_code == 403  # viewer: read only
     assert c.post(f"/api/v1/runs/{tid_b}/analyze", headers=H(admin_b)).status_code == 200
     assert c.get("/api/v1/admin/audit", headers=H(admin_b)).status_code == 403  # org owners only
+    assert c.get("/api/v1/admin/audit?verify=false", headers=H(admin_b)).status_code == 403
     assert c.get("/api/v1/admin/audit", headers=boot).json()["integrity"]["ok"]
 
     key_id = c.get("/api/v1/admin/keys?project=team-a", headers=boot).json()["keys"][1]["id"]
@@ -194,6 +195,38 @@ def test_audit_chain_detects_tampering():
     assert v["ok"] is False and v["broken_at_seq"] == 3
 
 
+def test_audit_page_verifies_the_full_chain_only_when_requested(monkeypatch):
+    store = SQLiteStore(":memory:")
+    client = TestClient(create_app(store=store, api_keys=["boot"], queue=False))
+    audit = AuditLog(store)
+    first = audit.append("alice", "first", project="demo")
+    second = audit.append("alice", "second", project="demo")
+    third = audit.append("bob", "third", project="other")
+    store.execute("UPDATE audit_log SET actor='mallory' WHERE seq=?", (first["seq"],))
+
+    full_chain_reads = []
+    query = store.query
+
+    def track_query(sql, *args):
+        if sql == "SELECT * FROM audit_log ORDER BY seq":
+            full_chain_reads.append(sql)
+        return query(sql, *args)
+
+    monkeypatch.setattr(store, "query", track_query)
+    headers = {"Authorization": "Bearer boot"}
+    url = f"/api/v1/admin/audit?project=demo&actor=alice&limit=1&before_seq={third['seq']}"
+    for mode in ("", "&verify=true"):
+        result = client.get(url + mode, headers=headers).json()
+        assert [entry["seq"] for entry in result["entries"]] == [second["seq"]]
+        assert result["integrity"] == {"ok": False, "entries": 3, "broken_at_seq": first["seq"]}
+    assert len(full_chain_reads) == 2
+
+    result = client.get(url + "&verify=false", headers=headers).json()
+    assert [entry["seq"] for entry in result["entries"]] == [second["seq"]]
+    assert result["integrity"] == {"verified": False, "ok": None}
+    assert len(full_chain_reads) == 2
+
+
 def test_payload_reads_and_mutations_are_audited(mem):
     c = TestClient(create_app(store=SQLiteStore(":memory:"), api_keys=["tdn_boot"], queue=False))
     H = {"Authorization": "Bearer tdn_boot"}
@@ -253,6 +286,48 @@ def test_clickhouse_hybrid_store_with_two_clusters(mem, chdb_client):
     assert c.get(f"/api/v1/runs/{tid_us}/stacktrace").text.startswith("AgentFailureException")
     tools = store.tool_stats(None, None)
     assert tools[0]["tool"] == "calendar_create_event" and tools[0]["calls"] == 2 and tools[0]["errors"] == 2
+
+
+def test_clickhouse_trace_routes_evict_the_least_recently_used():
+    from unittest.mock import Mock
+
+    from tracedown_server.enterprise.clickhouse import ClusterRouter
+
+    router = ClusterRouter({"clusters": {"us": {}, "eu": {}}, "routes": {"eu-project": "eu"}},
+                           client_factory=lambda cfg: Mock(), trace_cache_size=2)
+    us, eu = router.backends["us"], router.backends["eu"]
+    us.insert = Mock(return_value=1)
+    eu.insert = Mock(return_value=1)
+    us.get_batch = Mock(return_value={})
+    eu.get_batch = Mock(side_effect=lambda ids: {tid: [{"trace_id": tid}] for tid in ids})
+    router.insert("eu-project", [{"trace_id": "recent"}])
+    router.insert("eu-project", [{"trace_id": "old"}])
+    assert router.get("recent") == [{"trace_id": "recent"}]
+    router.insert("us-project", [{"trace_id": "new"}])
+    assert list(router._trace_home) == ["recent", "new"]
+
+    assert router.get("old") == [{"trace_id": "old"}]
+    us.get_batch.assert_called_once_with({"old"})
+    assert list(router._trace_home) == ["new", "old"]
+    assert router.get_batch(["old"]) == {"old": [{"trace_id": "old"}]}
+    us.get_batch.assert_called_once()
+
+
+def test_clickhouse_tool_stats_deduplicate_each_project_and_trace(chdb_client):
+    from tracedown_server.enterprise.clickhouse import ClickHouseSpans
+
+    store = ClickHouseSpans(chdb_client)
+    now = time.time_ns()
+    span = {"trace_id": "trace", "span_id": "span", "name": "search", "kind": "tool",
+            "start_time": now, "end_time": now + 2_000_000, "status": {"code": "ERROR"},
+            "attributes": {"gen_ai.tool.name": "search"}}
+    store.insert("team-a", [span])
+    store.insert("team-a", [span, {**span, "trace_id": "another-trace"}])
+    store.insert("team-b", [span])
+
+    expected = {"tool": "search", "calls": 3, "errors": 3, "p50_ms": 2, "p95_ms": 2}
+    assert store.tool_reliability() == [expected]
+    assert store.tool_reliability("team-a") == [{**expected, "calls": 2, "errors": 2}]
 
 
 def test_clickhouse_cluster_ddl_uses_replication():

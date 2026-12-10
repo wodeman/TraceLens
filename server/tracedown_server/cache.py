@@ -4,9 +4,8 @@ Set ``TDN_REDIS_URL=redis://host:6379/0`` and every server replica (and ``traced
 shares three things:
 
 * **Read cache.** Run lists, run details, findings, agent networks and analytics are cached.
-  Entries are keyed by a generation number per project and per trace; a write (new spans,
-  findings or a profile) bumps the generation, so stale entries are never served even when
-  another replica or the Kafka worker did the write. TTLs bound everything else.
+  Entries are keyed by project, trace or cross-project generations. Writes bump the affected
+  generations across replicas and the Kafka worker. TTLs bound cached values.
 * **Live feed.** ``RedisEventBus`` sends every event through Redis pub/sub, so a browser
   connected to any replica sees spans and runs ingested by any other.
 * **Rate limits.** ``TDN_INGEST_RATE_LIMIT`` (requests per minute per API key or user) is
@@ -46,20 +45,22 @@ class RedisCache:
         self.hits = self.misses = 0
 
     # ------------------------------------------------------------------ generations
-    def _gen_keys(self, project: Optional[str], trace_id: Optional[str]) -> List[str]:
-        keys = [f"{self.prefix}:gen:all", f"{self.prefix}:gen:p:{project or '*'}"]
+    def _scope_keys(self, project: Optional[str], trace_id: Optional[str]) -> List[str]:
+        keys = []
+        if project:
+            keys.append(f"{self.prefix}:gen:p:{project}")
         if trace_id:
             keys.append(f"{self.prefix}:gen:t:{trace_id}")
         return keys
 
     def bump(self, project: Optional[str] = None, trace_id: Optional[str] = None) -> None:
-        """Invalidate everything cached for a project (and a trace)."""
+        """Invalidate scoped reads and aggregates, or reset all scopes when none is known."""
         try:
             pipe = self.r.pipeline()
-            for k in self._gen_keys(project, trace_id):
+            scope = self._scope_keys(project, trace_id)
+            keys = scope + [f"{self.prefix}:gen:aggregate"] if scope else [f"{self.prefix}:gen:all"]
+            for k in keys:
                 pipe.incr(k)
-            if project:  # cross-project views are keyed by project '*'
-                pipe.incr(f"{self.prefix}:gen:p:*")
             pipe.execute()
         except Exception as exc:  # noqa: BLE001 - a cache must never break writes
             log.warning("cache invalidation failed: %s", exc)
@@ -68,7 +69,8 @@ class RedisCache:
     def get_or_set(self, name: str, fn: Callable[[], Any], project: Optional[str] = None,
                    trace_id: Optional[str] = None, args: Iterable[Any] = (), ttl: int = DEFAULT_TTL) -> Any:
         try:
-            gens = self.r.mget(self._gen_keys(project, trace_id))
+            scope = self._scope_keys(project, trace_id) or [f"{self.prefix}:gen:aggregate"]
+            gens = self.r.mget([f"{self.prefix}:gen:all", *scope])
             raw_key = json.dumps([name, project, trace_id, list(args), [g.decode() if g else "0" for g in gens]],
                                  default=str)
             key = f"{self.prefix}:c:{name}:{hashlib.sha1(raw_key.encode()).hexdigest()}"

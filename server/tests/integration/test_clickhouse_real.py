@@ -70,13 +70,46 @@ def test_a_fresh_process_finds_traces_without_the_routing_cache(router):
     assert [s["span_id"] for s in fresh.get(t)] == [s["span_id"] for s in r.get(t)]
 
 
-def test_redelivered_spans_are_read_once(router):
+def test_evicted_trace_routes_are_recovered_across_clusters(router):
+    from tracedown_server.enterprise.clickhouse import ClusterRouter
+
+    cfg, _ = router
+    r = ClusterRouter(cfg, trace_cache_size=1)
+    eu, us = uuid.uuid4().hex, uuid.uuid4().hex
+    r.insert("acme-eu", _run(eu))
+    r.insert("acme-us", _run(us))
+    assert list(r._trace_home) == [us]
+
+    spans = r.get_batch([eu, us])
+    assert all(len(spans[tid]) == 4 for tid in (eu, us))
+    assert list(r._trace_home) == [eu]
+    assert r.get(us) == spans[us]
+    assert list(r._trace_home) == [us]
+
+
+def test_redelivered_spans_are_read_and_counted_once(router, tmp_path):
+    from tracedown_server.enterprise.clickhouse import HybridStore
+
     _, r = router
+    store = HybridStore(str(tmp_path / "meta.db"), r)
     t = uuid.uuid4().hex
-    spans = _run(t)
-    r.insert("acme-us", spans)
-    r.insert("acme-us", spans)  # a Kafka redelivery or exporter retry
-    assert len(r.get(t)) == len(spans)
+    spans = _run(t, n=2, err_at=1)
+    assert r.insert("acme-us", spans) == 2
+    assert r.insert("acme-us", spans) == 2  # a Kafka redelivery or exporter retry
+    assert len(r.get(t)) == 2
+    expected = {"tool": "search", "calls": 1, "errors": 1, "error_rate": 1.0,
+                "latency_ms": {"p50": 3.0, "p95": 3.0}}
+    assert store.tool_stats("acme-us") == [expected]
+    assert store.tool_stats() == [expected]
+
+    tool = spans[0]
+    correction = {**tool, "start_time": tool["start_time"] - 10_000_000,
+                  "status": {"code": "OK", "message": ""}}
+    assert r.insert("acme-us", [correction]) == 1
+    assert next(s for s in r.get(t) if s["span_id"] == tool["span_id"]) == correction
+    assert store.tool_stats("acme-us", since_ns=tool["start_time"]) == []
+    assert store.tool_stats("acme-us") == [{**expected, "errors": 0, "error_rate": 0.0,
+                                           "latency_ms": {"p50": 13.0, "p95": 13.0}}]
 
 
 def test_late_span_and_correction_recompute_after_metadata_rollback(router, tmp_path, monkeypatch):
@@ -101,7 +134,8 @@ def test_late_span_and_correction_recompute_after_metadata_rollback(router, tmp_
     assert ingest.process_spans("acme-eu", [child])["analyzed"] == [t]
     corrected = {**child, "end_time": None, "status": {"code": "OK", "message": ""}}
     assert ingest.process_spans("acme-eu", [corrected])["analyzed"] == []
-    assert ingest.process_spans("acme-eu", [corrected])["analyzed"] == []
+    redelivery = ingest.process_spans("acme-eu", [corrected])
+    assert redelivery["accepted"] == 1 and redelivery["analyzed"] == []
     assert store.get_findings(t)["findings"] == []
     assert store.get_run(t)["outcome"] == "success"
     assert store.tool_stats("acme-eu")[0]["errors"] == 0

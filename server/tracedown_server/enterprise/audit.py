@@ -95,5 +95,11 @@ class AuditLog:
             prev = r["hash"]
         return {"ok": True, "entries": len(rows), "head": prev}
 
+    def page(self, project: Optional[str], actor: Optional[str], limit: int, before_seq: Optional[int],
+             *, verify: bool = True) -> Dict[str, Any]:
+        entries = self.list(project, actor, limit, before_seq)
+        integrity = self.verify() if verify else {"verified": False, "ok": None}
+        return {"entries": entries, "integrity": integrity}
+
     def export(self) -> List[Dict[str, Any]]:
         return self.store.query("SELECT * FROM audit_log ORDER BY seq")

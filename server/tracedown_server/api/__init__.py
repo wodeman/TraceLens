@@ -859,9 +859,9 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
     @api.get("/admin/audit", tags=["admin"])
     def audit_log(project: Optional[str] = None, actor_: Optional[str] = Query(None, alias="actor"),
                   limit: int = Query(100, ge=1, le=1000), before_seq: Optional[int] = Query(None, ge=0, le=INT64),
-                  p: Principal = Depends(principal)) -> Dict[str, Any]:
+                  verify: bool = True, p: Principal = Depends(principal)) -> Dict[str, Any]:
         need(p, "audit:read")
-        return {"entries": audit.list(project, actor_, limit, before_seq), "integrity": audit.verify()}
+        return audit.page(project, actor_, limit, before_seq, verify=verify)
 
     # -------------------------------------------------------------- SSO
     @app.get("/auth/oidc/login", tags=["auth"])

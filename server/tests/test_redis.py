@@ -129,6 +129,37 @@ def test_two_replicas_share_cache_invalidation(redis_url, flush, tmp_path):
     assert cb.get("/api/v1/analytics?project=demo").status_code == 200
 
 
+def test_project_write_refreshes_its_trace_and_aggregate_cache_only(redis_url, flush, tmp_path):
+    a, b = _two_replicas(redis_url, tmp_path)
+    writer, reader = a.state.store, b.state.store
+    cache = b.state.cache
+    mem = tdn.MemoryExporter()
+    tdn.init(project="demo", exporter=mem)
+    with tdn.run("OtherBot") as run:
+        tid_b = run.trace_id
+        run.output("done")
+    writer.put_spans("team-b", mem.trace(tid_b))
+    with tdn.run("NewBot") as run:
+        tid_a = run.trace_id
+        run.output("done")
+
+    assert reader.list_runs("team-a") == []
+    assert [r["trace_id"] for r in reader.list_runs("team-b")] == [tid_b]
+    assert [r["trace_id"] for r in reader.list_runs()] == [tid_b]
+    assert reader.get_spans(tid_a) == []
+    assert reader.get_spans(tid_b) == mem.trace(tid_b)
+
+    writer.put_spans("team-a", mem.trace(tid_a))
+
+    hits, misses = cache.hits, cache.misses
+    assert [r["trace_id"] for r in reader.list_runs("team-b")] == [tid_b]
+    assert reader.get_spans(tid_b) == mem.trace(tid_b)
+    assert (cache.hits - hits, cache.misses - misses) == (3, 0)
+    assert [r["trace_id"] for r in reader.list_runs("team-a")] == [tid_a]
+    assert {r["trace_id"] for r in reader.list_runs()} == {tid_a, tid_b}
+    assert reader.get_spans(tid_a) == mem.trace(tid_a)
+
+
 def test_live_feed_crosses_replicas(redis_url, flush, tmp_path):
     a, b = _two_replicas(redis_url, tmp_path)
     sid = b.state.pipeline.bus.subscribe()  # a browser connected to replica B

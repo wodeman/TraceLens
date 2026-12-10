@@ -17,8 +17,10 @@ Clients:
 from __future__ import annotations
 
 import json
+import threading
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..storage import SQLiteStore, span_hash
@@ -169,7 +171,7 @@ class ClickHouseSpans:
         rows = self.client.query(
             f"SELECT *, toUnixTimestamp64Nano(start_time) AS st, toUnixTimestamp64Nano(end_time) AS et "
             f"FROM (SELECT * FROM {self.db}.spans WHERE trace_id IN ({ids}) "
-            "ORDER BY revision DESC LIMIT 1 BY trace_id, span_id) "
+            "ORDER BY revision DESC LIMIT 1 BY project_id, trace_id, span_id) "
             "ORDER BY trace_id, step, start_time, span_id")
         out: Dict[str, List[Dict[str, Any]]] = {}
         for r in rows:
@@ -184,6 +186,7 @@ class ClickHouseSpans:
         return out
 
     def tool_reliability(self, project: Optional[str] = None, since_ns: Optional[int] = None) -> List[Dict[str, Any]]:
+        # Filter kind and time after choosing the latest revision because a correction can change either.
         where = ["kind = 'tool'"]
         scope = f" WHERE project_id = {_q(project)}" if project else ""
         if since_ns:
@@ -192,7 +195,8 @@ class ClickHouseSpans:
             f"SELECT tool_name AS tool, count() AS calls, countIf(status_code = 'ERROR') AS errors, "
             f"round(quantile(0.5)(dateDiff('microsecond', start_time, end_time)) / 1000, 3) AS p50_ms, "
             f"round(quantile(0.95)(dateDiff('microsecond', start_time, end_time)) / 1000, 3) AS p95_ms "
-            f"FROM (SELECT * FROM {self.db}.spans{scope} ORDER BY revision DESC "
+            f"FROM (SELECT project_id, trace_id, span_id, revision, kind, tool_name, status_code, "
+            f"start_time, end_time FROM {self.db}.spans{scope} ORDER BY revision DESC "
             "LIMIT 1 BY project_id, trace_id, span_id) "
             f"WHERE {' AND '.join(where)} GROUP BY tool_name ORDER BY calls DESC")
 
@@ -204,43 +208,48 @@ class ClusterRouter:
               "routes": {"acme-eu": "eu"}, "default": "us"}
     """
 
-    def __init__(self, config: Dict[str, Any], client_factory=None) -> None:
+    def __init__(self, config: Dict[str, Any], client_factory=None, *, trace_cache_size: int = 10_000) -> None:
         make = client_factory or (lambda c: HttpClient(c["url"], c.get("user", "default"), c.get("password", "")))
         self.routes = dict(config.get("routes", {}))
         self.default = config.get("default") or next(iter(config["clusters"]))
         self.backends = {name: ClickHouseSpans(make(c), c.get("database", "tdn"), c.get("cluster"),
                                                c.get("ttl_days", 30))
                          for name, c in config["clusters"].items()}
-        self._trace_home: Dict[str, str] = {}
+        self._trace_cache_size = max(0, trace_cache_size)
+        self._trace_home: OrderedDict[str, str] = OrderedDict()
+        self._trace_home_lock = threading.Lock()
+
+    def _remember_routes(self, trace_ids: Iterable[str], home: str) -> None:
+        with self._trace_home_lock:
+            for trace_id in trace_ids:
+                self._trace_home[trace_id] = home
+                self._trace_home.move_to_end(trace_id)
+                if len(self._trace_home) > self._trace_cache_size:
+                    self._trace_home.popitem(last=False)
 
     def for_project(self, project: str) -> ClickHouseSpans:
         return self.backends[self.routes.get(project, self.default)]
 
     def insert(self, project: str, spans: List[Dict[str, Any]]) -> int:
         name = self.routes.get(project, self.default)
-        for s in spans:
-            self._trace_home[s["trace_id"]] = name
-        return self.backends[name].insert(project, spans)
+        accepted = self.backends[name].insert(project, spans)
+        self._remember_routes(dict.fromkeys(s["trace_id"] for s in spans), name)
+        return accepted
 
     def get(self, trace_id: str) -> List[Dict[str, Any]]:
-        home = self._trace_home.get(trace_id)
-        if home:
-            return self.backends[home].get(trace_id)
-        for b in self.backends.values():  # cold lookup: ask each cluster
-            rows = b.get(trace_id)
-            if rows:
-                return rows
-        return []
+        return self.get_batch([trace_id]).get(trace_id, [])
 
     def get_batch(self, trace_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
         by_home: Dict[str, set[str]] = {}
         cold = set()
-        for trace_id in set(trace_ids):
-            home = self._trace_home.get(trace_id)
-            if home is None:
-                cold.add(trace_id)
-            else:
-                by_home.setdefault(home, set()).add(trace_id)
+        with self._trace_home_lock:
+            for trace_id in dict.fromkeys(trace_ids):
+                home = self._trace_home.get(trace_id)
+                if home is None:
+                    cold.add(trace_id)
+                else:
+                    self._trace_home.move_to_end(trace_id)
+                    by_home.setdefault(home, set()).add(trace_id)
 
         out = {}
         for name, backend in self.backends.items():
@@ -248,7 +257,8 @@ class ClusterRouter:
             if ids:
                 found = backend.get_batch(ids)
                 out.update(found)
-                # Cold lookups use the first cluster containing a trace, like get().
+                # Cold lookups use the first cluster containing a trace.
+                self._remember_routes((trace_id for trace_id in found if trace_id in cold), name)
                 cold.difference_update(found)
         return out
 
