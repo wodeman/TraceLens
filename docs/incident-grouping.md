@@ -24,6 +24,19 @@ equivalents such as a duplicate-key violation and SQLSTATE 23505 share a
 label. A generic transport status alone cannot override a different
 business code. The detector does not send logs to a translation service.
 
+The parser recognizes codes in labels, brackets and leading error
+positions, as well as SQLSTATE values, symbolic system errors and enhanced
+SMTP replies. Numeric error numbers can have different meanings across
+systems, so the disk and quota rules also require a matching description.
+System error names depend in part on the Python host platform. A code-like
+reference without a clear label can still be ambiguous.
+
+For SQL unique and foreign key violations, the matching key also includes
+recognized constraint names. This keeps two unique constraints on the same
+table separate even when both return SQLSTATE 23505. A message without a
+recognizable constraint name can form a separate group. The name only
+contributes to the scope digest and is omitted from the short cause label.
+
 This pass uses an exact match within the project, agent, category and tool.
 The key includes the cause, remaining identifiers and protected operations.
 It runs on masked messages of up to 2,048 characters. When several recognized

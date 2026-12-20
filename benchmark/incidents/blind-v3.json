@@ -1,0 +1,302 @@
+[
+  {
+    "slice": "原路退款",
+    "project": "CedarPay",
+    "agent": "returns-desk",
+    "tool": "refund_charge",
+    "category": "tool_failure",
+    "basis": "A partial refund can leave too little to return, a captured payment may still be awaiting settlement, or the refund period may have ended. These call for a smaller amount, a retry after settlement, or an exception request.",
+    "groups": {
+      "refund_above_balance": [
+        "订单 78142 退款失败，申请退 90 元，剩余可退 65 元 (AMOUNT_EXCEEDS_REMAINING)",
+        "AMOUNT_EXCEEDS_REMAINING，扣掉上次已退的部分后，本次最多能退 12.50 元",
+        "Refund of £48 exceeds the £32 left on charge ch_2048 [AMOUNT_EXCEEDS_REMAINING]",
+        "AMOUNT_EXCEEDS_REMAINING on second refund, only $7.20 still refundable"
+      ],
+      "refund_awaiting_settlement": [
+        "CHARGE_UNSETTLED：原交易尚未结算，暂时无法退款",
+        "给支付单 P908 退款时被拒，收款还在等清算 [CHARGE_UNSETTLED]",
+        "Refund declined on ch_5891 (CHARGE_UNSETTLED), settlement still pending",
+        "Payment was captured but hasn't settled yet — CHARGE_UNSETTLED on refund"
+      ],
+      "refund_past_deadline": [
+        "退款期限已过，交易 T175 已付款 97 天 [REFUND_WINDOW_CLOSED]",
+        "REFUND_WINDOW_CLOSED，原支付单昨天就过了可退期",
+        "Refund window closed 3 days ago for ch_837 (REFUND_WINDOW_CLOSED)",
+        "REFUND_WINDOW_CLOSED when reversing a payment older than 180 days"
+      ]
+    }
+  },
+  {
+    "slice": "批量导入团队成员",
+    "project": "RosterBay",
+    "agent": "directory-sync",
+    "tool": "insert_members",
+    "category": "tool_failure",
+    "basis": "Two unique constraints produce the same SQLSTATE. The conflicting field determines whether to reconcile an employee number or an email address. A foreign key failure means the referenced team must be loaded first.",
+    "groups": {
+      "roster_employee_number_taken": [
+        "导入第 26 行报 23505，工号 E104 在成员表里已存在",
+        "成员插入失败，违反唯一约束 members_employee_no_key (SQLSTATE 23505)",
+        "23505 on members_employee_no_key while importing the Osaka office",
+        "Member insert rejected (23505), employee_no D-491 already belongs to another member"
+      ],
+      "roster_email_taken": [
+        "邮箱 lin@example.org 已绑定其他成员，导入报错 23505",
+        "第 83 行写入冲突 [23505]，重复键命中 members_email_key",
+        "Duplicate email in row 7, SQLSTATE 23505 on members_email_key",
+        "Import stopped at member 411 (23505), email address already in use"
+      ],
+      "roster_missing_team": [
+        "23503：找不到成员所属的团队，team_id 为 804",
+        "成员入库违反外键 members_team_id_fkey，团队表还没有这条记录 (23503)",
+        "Insert into members violates foreign key members_team_id_fkey [23503]",
+        "SQLSTATE 23503 during roster load, team_id 69 is missing from teams"
+      ]
+    }
+  },
+  {
+    "slice": "生成跨境运单",
+    "project": "ParcelFinch",
+    "agent": "dispatch",
+    "tool": "create_shipping_label",
+    "category": "tool_failure",
+    "basis": "HTTP 422 can indicate a postal code inconsistent with the destination country or a route outside the selected service area. Correct the address in the first case and select a different shipping service in the second.",
+    "groups": {
+      "label_postcode_country_mismatch": [
+        "面单接口返回 422，收件国选了加拿大，邮编却是美国的 98101",
+        "HTTP 422：收件邮编与目的国不匹配，无法出单",
+        "Label rejected (422), postcode SW1A 1AA doesn't match destination country FR",
+        "Carrier returned 422 for parcel 816, postal code belongs to a different country"
+      ],
+      "label_service_unavailable_on_route": [
+        "承运商返回 422，经济小包不覆盖这个收件地区",
+        "该线路不支持次日达，创建运单失败 (HTTP 422)",
+        "422 creating label, Priority Express isn't offered for this destination",
+        "Carrier accepts the address but won't ship there by ground [422]"
+      ]
+    }
+  },
+  {
+    "slice": "写入相册缩略图缓存",
+    "project": "FrameNest",
+    "agent": "batch-worker",
+    "tool": "write_file",
+    "category": "tool_failure",
+    "basis": "The cache volume can be full or mounted read-only. Eviction frees space on a full volume, while a read-only mount requires a writable cache location or a mount change.",
+    "groups": {
+      "thumbnail_cache_out_of_space": [
+        "保存 320 像素预览图失败，缓存盘空间耗尽 (ENOSPC)",
+        "ENOSPC，缩略图写到一半磁盘就满了",
+        "write failed: ENOSPC, no space left on device",
+        "Ran out of space writing /cache/thumbs/47.webp [ENOSPC]"
+      ],
+      "thumbnail_cache_read_only": [
+        "缩略图落盘失败，/cache 以只读方式挂载 [EROFS]",
+        "EROFS：预览图目录在只读文件系统上，无法新建文件",
+        "Read-only file system (EROFS) while caching the small preview",
+        "Can't save thumb_913.jpg, cache mount is read-only — EROFS"
+      ]
+    }
+  },
+  {
+    "slice": "导出商户日结对账单",
+    "project": "LedgerPier",
+    "agent": "batch-worker",
+    "tool": "write_file",
+    "category": "tool_failure",
+    "basis": "A full export volume interrupts the write. A missing merchant directory prevents the output file from being opened in the first place. Freeing disk space and provisioning the directory are separate fixes.",
+    "groups": {
+      "statement_volume_full": [
+        "日结单导出中断，报表盘剩余空间不足 [ENOSPC]",
+        "商户 7106 的对账单没写完，磁盘已满，报 ENOSPC",
+        "write failed: ENOSPC, no space left on device",
+        "Statement export hit ENOSPC after writing 18 MB to the reports volume"
+      ],
+      "statement_parent_missing": [
+        "ENOENT：对账单无法落盘，商户的导出目录还没建",
+        "新建日报文件失败，上级目录 /reports/2251 不存在 (ENOENT)",
+        "No parent directory for today's settlement CSV [ENOENT]",
+        "ENOENT opening the statement for write, merchant folder is missing"
+      ]
+    }
+  },
+  {
+    "slice": "发送活动入场券邮件",
+    "project": "StageOrchard",
+    "agent": "ticket-mailer",
+    "tool": "send_ticket",
+    "category": "tool_failure",
+    "basis": "The SMTP replies distinguish an unknown recipient, an existing mailbox with no room, and a sender blocked by the recipient's mail policy. Correct the address, arrange a retry after space is freed, or resolve the sender restriction.",
+    "groups": {
+      "ticket_recipient_unknown": [
+        "入场券退信，收件服务器查无此用户 (550 5.1.1)",
+        "550 5.1.1，报名人填写的邮箱不存在",
+        "Ticket bounced for jay@example.net — 550 5.1.1 User unknown",
+        "Recipient address rejected at RCPT TO, no such mailbox [550 5.1.1]"
+      ],
+      "ticket_recipient_over_quota": [
+        "收件箱已满，电子票投递失败 [552 5.2.2]",
+        "补发门票被退回，552 5.2.2 提示对方邮箱容量超限",
+        "552 5.2.2 Mailbox full on the second ticket delivery attempt",
+        "Ticket email bounced, recipient is over storage quota (552 5.2.2)"
+      ],
+      "ticket_sender_policy_block": [
+        "对方邮件网关禁止来自本发件域的邮件，返回 550 5.7.1",
+        "550 5.7.1，主办方的发件地址不在收件单位的白名单内",
+        "550 5.7.1 Ticket sender blocked by recipient organization policy",
+        "Venue mail domain isn't on the recipient's allowed senders list [550 5.7.1]"
+      ]
+    }
+  },
+  {
+    "slice": "为零售订单分配库存",
+    "project": "WillowStock",
+    "agent": "stock-planner",
+    "tool": "allocate_stock",
+    "category": "tool_failure",
+    "basis": "On-hand units can be committed to another order or held for inspection. Reassigning a reservation only helps in the first case. The second requires a quality release or a different lot.",
+    "groups": {
+      "stock_reserved_elsewhere": [
+        "库里还有 12 箱，但都被其他订单锁定了，分不出货",
+        "最后两件已经预留给昨天的订单，本单配货失败",
+        "All six units on the shelf are spoken for by earlier orders",
+        "Can't allocate the blue mugs, another order has the remaining stock on hold"
+      ],
+      "stock_awaiting_inspection": [
+        "新到的 8 箱还在等质检，账上有货也不能分配",
+        "配货没成功，仅剩的那批货尚未检验放行",
+        "The only lot in stock is on quality hold pending inspection",
+        "Allocation blocked for all 24 bottles while receiving waits for a quality check"
+      ]
+    }
+  },
+  {
+    "slice": "为上传的视频生成字幕",
+    "project": "ReelBrook",
+    "agent": "captioner",
+    "tool": "transcribe_video",
+    "category": "tool_failure",
+    "basis": "Inspect whether the video contains an audio track, whether that track carries a signal, and whether the audible material includes speech. The fixes are to supply audio, correct a muted recording, or select a segment with dialogue.",
+    "groups": {
+      "captions_audio_track_absent": [
+        "上传的演示片只有画面，找不到音轨可供转写",
+        "字幕生成失败，导出的视频里没带音频流",
+        "No audio track found in the two-minute clip",
+        "Captioning stopped at import, the file contains a video stream only"
+      ],
+      "captions_audio_track_silent": [
+        "能读到音轨，但整段电平都为零，字幕为空",
+        "录屏的左右声道从头到尾都是静音，没法转文字",
+        "The audio track decodes to silence for the full 48 seconds",
+        "Both channels are present but flatlined throughout the recording"
+      ],
+      "captions_music_without_speech": [
+        "预告片听得到配乐，全片没有人声可转写",
+        "只识别到乐器演奏，没找到可生成字幕的对白",
+        "Background music plays throughout, no spoken words to caption",
+        "Transcription came back empty for a clip with only instrumental audio"
+      ]
+    }
+  },
+  {
+    "slice": "结账时兑换优惠券",
+    "project": "CitrusCart",
+    "agent": "checkout-helper",
+    "tool": "apply_coupon",
+    "category": "tool_failure",
+    "basis": "Eligibility may depend on the qualifying subtotal, another promotion already applied, or the account's order history. Adding eligible items, removing a competing offer, and choosing a returning-customer coupon address different conditions.",
+    "groups": {
+      "coupon_below_spend_threshold": [
+        "扣除运费后商品金额只有 89 元，没到满百券的门槛",
+        "还差 15 元符合条件的商品才能用这张券",
+        "Eligible items total $36, below the $50 minimum for this voucher",
+        "Coupon declined, basket is £4 short of the required spend"
+      ],
+      "coupon_conflicting_promotion": [
+        "购物车已用了会员折扣，不能再叠加这张券",
+        "结账提示限时优惠和代金券只能选一个",
+        "Can't combine this coupon with the bundle discount already in the cart",
+        "Remove the welcome offer before redeeming the voucher"
+      ],
+      "coupon_first_order_only": [
+        "账号已有成交记录，用不了首单券",
+        "这张券限首次下单，顾客上个月已经买过一次",
+        "New-customer voucher rejected for a shopper with two completed orders",
+        "First purchase only, this account has already placed an order"
+      ]
+    }
+  },
+  {
+    "slice": "滚动发布时调度新副本",
+    "project": "NorthQuay",
+    "agent": "rollout-manager",
+    "tool": "schedule_replica",
+    "category": "tool_failure",
+    "basis": "A worker can match the placement rules but lack enough unreserved memory. If no worker has the required labels, freeing memory alone cannot help. Check the memory request in the first case and the placement rules in the second.",
+    "groups": {
+      "rollout_insufficient_memory": [
+        "符合条件的节点最多只剩 2 GB 可用内存，放不下申请 4 GB 的新副本",
+        "发布卡在调度，候选机器的可分配内存都不够",
+        "New replica pending, no eligible worker has 6 GB of memory free",
+        "Even the largest matching node falls short of the requested memory"
+      ],
+      "rollout_no_matching_labels": [
+        "新副本一直排队，集群里没有带指定机房标签的节点",
+        "找不到同时符合这两项标签要求的机器，发布停住了",
+        "No worker matches the node labels required by the new revision",
+        "Placement failed because the requested hardware label is absent from every node"
+      ]
+    }
+  },
+  {
+    "slice": "预约门诊复诊",
+    "project": "IrisClinic",
+    "agent": "visit-coordinator",
+    "tool": "book_followup",
+    "category": "tool_failure",
+    "basis": "The same time can be unavailable because the clinician is away, the patient has an overlapping visit, or the gap is too short for the visit type. Check the duty roster, the patient's calendar, or the length of the opening respectively.",
+    "groups": {
+      "visit_clinician_off_duty": [
+        "周四下午医生停诊，复诊约不上",
+        "选的日期正好是陈医生休假，无法排号",
+        "Follow-up declined, the clinician is off duty on Friday morning",
+        "Dr Lee is away that week and has no clinic sessions"
+      ],
+      "visit_patient_double_booked": [
+        "患者当天的理疗还没结束，和这次复诊时间重叠",
+        "这个时段病人已约了眼科，不能再挂复诊号",
+        "Patient already has a dental appointment during the requested follow-up",
+        "Booking conflicts with the patient's scan from 10 to 11"
+      ],
+      "visit_gap_too_short": [
+        "只空出 10 分钟，排不下半小时的复诊",
+        "下个号开始前的空档太短，不够做完这次复查",
+        "The 15-minute opening is too short for a full follow-up visit",
+        "Can't fit a 40-minute review into the gap between consultations"
+      ]
+    }
+  },
+  {
+    "slice": "按货号合并供应商目录",
+    "project": "JuniperCatalog",
+    "agent": "catalog-loader",
+    "tool": "match_items",
+    "category": "tool_failure",
+    "basis": "A spreadsheet can discard leading zeros by converting item numbers to numeric values, while a copied column can retain invisible padding. Restore the original text or fixed width for lost digits and trim whitespace for padded keys.",
+    "groups": {
+      "catalog_leading_zeros_lost": [
+        "货号开头的两个零被表格吞了，和主目录对不上",
+        "原来是 00472，导入后变成 472，没匹配到商品",
+        "Catalog join missed the item after the sheet dropped its leading zero",
+        "No match for 831, supplier number 00831 was read as a number"
+      ],
+      "catalog_stray_whitespace": [
+        "供应商货号末尾多了一个空格，合并时找不到对应商品",
+        "货号看起来一样，复制进来的那列前面藏着空白字符",
+        "Item lookup missed because the supplier code ends in a space",
+        "Unmatched catalog rows have extra whitespace before the item number"
+      ]
+    }
+  }
+]

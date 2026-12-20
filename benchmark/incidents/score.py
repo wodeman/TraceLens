@@ -20,6 +20,7 @@ CORPORA = {
     "dev": ("samples.json", "4b7e72008616054df91cd3c965ef8690e06b3154aafa24bd18313eb65ea2de22"),
     "holdout": ("holdout.json", "224f14e28aa4038ce7a650df022de80f0871d5f890a2360949ca78df13117fa5"),
     "blind-v2": ("blind-v2.json", "43f63147aaa0b7a1f8eef0ead3f6e400edbc4d737cf515269caf755b7b0e6db4"),
+    "blind-v3": ("blind-v3.json", "dadab7e1b920e711e0120507099cf4a25ed3b4fcbc93874d286641f9f469a6e8"),
 }
 
 

@@ -12,12 +12,13 @@ tar -xf "$dir/base.tar" -C $dir
 python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split dev --json "$dir/dev.json"
 python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split holdout --json "$dir/holdout.json"
 python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split blind-v2 --json "$dir/blind-v2.json"
+python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split blind-v3 --json "$dir/blind-v3.json"
 ```
 
 Point `--root` at another directory containing `server/tracedown_server` for
 the next run. It defaults to the repository containing the scorer. Omit
 `--json` for console output only. Use distinct output paths for each revision.
-Python 3.12 CI archives all three scores alongside the revision and JUnit report.
+Python 3.12 CI archives all four scores alongside the revision and JUnit report.
 There is no incident F1 release threshold.
 
 ## Frozen labels
@@ -38,6 +39,14 @@ synthetic titles in 12 scenarios. Each of the 30 causes has two English and
 two Chinese variants. That gives 180 same-cause pairs, of which 120 cross
 languages. The fixture hash was fixed before evaluating the bilingual rules.
 Subsequent changes informed by the fixture should treat it as a regression set.
+
+Revision `170973e` was scored before inspecting blind-v2. The subsequent
+protocol changes used those errors. The third set (`--split blind-v3`) has
+the same size and label structure, with new scenarios and independently
+written titles. The server was frozen at `af4cf9d` before scoring it.
+The constraint-name guard in `9624cb0` used the resulting false merges.
+Its numbers are repeat scores on known examples. Keep the initial and
+repeat scores separate.
 
 The same fault can recur with different IDs, times, quoted inputs or temporary
 tokens. Distinct response codes, exception classes and opposite outcomes
@@ -62,6 +71,13 @@ characters and one without. English tokens inside Chinese messages do
 not change this partition. The scorer never sends the language or cause
 labels to the grouping implementation. This extra breakdown leaves the
 original all-pairs scores intact.
+
+For example, if the reference groups contain 283 matching pairs and the
+server links 331 pairs, of which 147 are correct, precision is 147/331 and
+recall is 147/283. The [pairwise F1](https://er-evaluation.readthedocs.io/en/latest/api/er_evaluation.metrics.pairwise_f.html)
+is their harmonic mean, or `2 * 147 / (331 + 283) = 47.88%`. This measures
+pair membership. It does not count the percentage of individual runs
+assigned to a correct group.
 
 Pred/Gold compares incident and cause counts. Mixed counts incidents covering
 multiple causes, Split counts causes spread over multiple incidents, and Solo

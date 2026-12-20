@@ -46,6 +46,7 @@ jobs:
           python -I -B benchmark/incidents/score.py --split dev --json incidents-dev.json
           python -I -B benchmark/incidents/score.py --split holdout --json incidents-holdout.json
           python -I -B benchmark/incidents/score.py --split blind-v2 --json incidents-blind-v2.json
+          python -I -B benchmark/incidents/score.py --split blind-v3 --json incidents-blind-v3.json
       - name: Record the tested revision
         if: always()
         run: |
