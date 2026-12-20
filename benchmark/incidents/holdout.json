@@ -1,0 +1,212 @@
+[
+  {
+    "slice": "http_status",
+    "project": "newsroom-archive",
+    "agent": "backfill-worker",
+    "tool": "fetch_original",
+    "category": "tool_failure",
+    "basis": "The archive checks token lifetime, read scope and request rate separately. Refresh an expired token, grant originals.read to the service account, or pace the backfill to the per-minute limit, respectively.",
+    "groups": {
+      "archive_access_token_expired": [
+        "GET /v2/originals/736201 returned 401 Unauthorized: access token expired",
+        "GET /v2/originals/736289 返回 401，访问令牌已过期",
+        "Original download rejected (HTTP 401) — bearer token expired at 2026-07-08T03:15:00Z",
+        "拉取原稿 739011 失败，HTTP 401 Unauthorized，token 已过期"
+      ],
+      "archive_read_scope_missing": [
+        "GET /v2/originals/736202 returned 403 Forbidden: missing scope originals.read",
+        "GET /v2/originals/736290 返回 403，缺少 originals.read 权限",
+        "Original download rejected (HTTP 403) — insufficient_scope, required=originals.read",
+        "拉取原稿 739012 失败，HTTP 403 Forbidden，服务账号未获授权读取原稿"
+      ],
+      "archive_minute_quota_exceeded": [
+        "GET /v2/originals/736203 returned 429 Too Many Requests: 120 requests/min exceeded",
+        "GET /v2/originals/736291 返回 429，超出每分钟 120 次的请求限额",
+        "Original download throttled (HTTP 429) — minute quota exhausted, Retry-After: 17",
+        "拉取原稿 739013 失败，HTTP 429，本分钟请求次数已用完，31 秒后重试"
+      ]
+    }
+  },
+  {
+    "slice": "decoder_exceptions",
+    "project": "river-watch",
+    "agent": "station-importer",
+    "tool": "decode_report",
+    "category": "tool_failure",
+    "basis": "Legacy stations send GBK reports to a UTF-8 decoder. Select the declared charset before parsing. A separate uploader cuts off JSON strings at the end of a frame and needs to finish writing the frame before publishing it.",
+    "groups": {
+      "station_gbk_read_as_utf8": [
+        "Station R17: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb1 in position 48: invalid start byte (source=GBK)",
+        "水位站 R23 报文解码失败，UnicodeDecodeError，GBK 数据按 UTF-8 读取，偏移 73",
+        "decode_report failed for R08: UnicodeDecodeError at byte 112; expected UTF-8, station declares GBK",
+        "R31 站上报文件字符集为 GBK，按 UTF-8 解码时抛出 UnicodeDecodeError"
+      ],
+      "station_json_frame_truncated": [
+        "Station R18: JSONDecodeError: Unterminated string starting at: line 1 column 54 (char 53), short frame 61/108 bytes",
+        "水位站 R24 报文解码失败，JSONDecodeError，上传帧仅收到 82/137 字节，字符串被截断",
+        "decode_report failed for R09: JSONDecodeError, frame ended mid-string after 96 of 143 bytes",
+        "R32 站上报文件尾部被截断，JSONDecodeError: Unterminated string starting at: line 1 column 69 (char 68)"
+      ]
+    }
+  },
+  {
+    "slice": "warehouse_business_codes",
+    "project": "warehouse-picking",
+    "agent": "wave-planner",
+    "tool": "reserve_stock",
+    "category": "tool_failure",
+    "basis": "The warehouse returns HTTP 200 with a business rejection. WMS-2104 requires rereading a stale stock revision. WMS-2105 requires releasing a cycle-count lock. WMS-2114 requires replenishing the pick face because available units are below the requested quantity.",
+    "groups": {
+      "pick_stock_revision_stale": [
+        "订单 SO-260831-02741 预留库存失败 [WMS-2104] 库存版本冲突，提交 18，当前 19",
+        "Order SO-260901-19402: reserve stock rejected [WMS-2104] stale stock revision 47, current 51",
+        "订单 SO-260902-60137 预留库存失败 [WMS-2104] 库存版本冲突，提交 206，当前 208",
+        "reserve_stock HTTP 200 code=WMS-2104 order=SO-260904-07332 reason=stock revision mismatch",
+        "波次分配未完成，SO-260905-38092 锁库返回 WMS-2104，库存版本已更新"
+      ],
+      "pick_bin_locked_for_count": [
+        "订单 SO-260831-02742 预留库存失败 [WMS-2105] 库位 A-17 正在盘点，禁止锁库",
+        "Order SO-260901-19403: reserve stock rejected [WMS-2105] bin B-04 locked for cycle count",
+        "reserve_stock HTTP 200 code=WMS-2105 order=SO-260904-07333 reason=cycle count in progress",
+        "波次分配未完成，SO-260905-38093 锁库返回 WMS-2105，拣货位 C-09 盘点冻结中"
+      ],
+      "pick_face_units_insufficient": [
+        "Order SO-260901-19404: reserve stock rejected [WMS-2114] pick face has 2 units, need 6",
+        "订单 SO-260902-60139 预留库存失败 [WMS-2114] 拣货位可用量不足，需 12 件，剩余 7 件",
+        "reserve_stock HTTP 200 code=WMS-2114 order=SO-260904-07334 reason=insufficient units in pick face"
+      ]
+    }
+  },
+  {
+    "slice": "alphabetic_run_names",
+    "project": "city-atlas",
+    "agent": "tile-builder",
+    "tool": "prepare_workspace",
+    "category": "tool_failure",
+    "basis": "Each build gets a new alphabetic schema name. A retried build can encounter its own leftover schema and needs idempotent setup. A fresh build can fail at the same statement because the builder role lacks CREATE on the atlas database.",
+    "groups": {
+      "atlas_retry_schema_already_exists": [
+        "CREATE SCHEMA qvtnkwpazm failed: schema \"qvtnkwpazm\" already exists on retry",
+        "CREATE SCHEMA bhsjfcyrle failed: schema \"bhsjfcyrle\" already exists on retry",
+        "重试建图任务时创建临时 schema xmdgokunat 失败，上一轮的同名 schema 仍存在",
+        "工作区初始化重试失败，CREATE SCHEMA pfryawqizs 报错：模式 pfryawqizs 已存在",
+        "Build retry could not create workspace lkwevbnhoc: duplicate_schema (SQLSTATE 42P06)"
+      ],
+      "atlas_builder_lacks_create": [
+        "CREATE SCHEMA jugpmyfcok failed: permission denied for database atlas",
+        "CREATE SCHEMA zcvrayneth failed: permission denied for database atlas",
+        "创建临时 schema wmjoxkbsqu 失败，构建账号缺少 atlas 数据库的 CREATE 权限",
+        "工作区初始化失败，CREATE SCHEMA dyflugrwpa 报错：对数据库 atlas 权限不足",
+        "创建工作区 niphxazvkd 被拒绝，tile_builder 无权在 atlas 建立 schema (SQLSTATE 42501)"
+      ]
+    }
+  },
+  {
+    "slice": "order_time_uuid",
+    "project": "parcel-dispatch",
+    "agent": "pickup-coordinator",
+    "tool": "confirm_pickup",
+    "category": "tool_failure",
+    "basis": "The same guard compares the confirmation time to both ends of the booked pickup window. An early attempt can be deferred until opening. A late attempt needs a new booking because the original window has closed. Order numbers, times and request UUIDs vary per attempt.",
+    "groups": {
+      "pickup_before_window_start": [
+        "订单 PK-20260713-005284 取件确认失败：2026-07-13T08:42:11+08:00 早于预约开始时间 09:00，request_id=8d092ece-824b-4d15-862e-953ed23a224f",
+        "订单 PK-20260802-713504 取件确认失败：2026-08-02T13:57:29+08:00 早于预约开始时间 14:00，request_id=e6cb3892-3c82-4857-8d31-93a95df82071",
+        "Pickup rejected for PK-20260921-040126 at 2026-09-21T10:25:36+08:00: window opens at 10:30 (request 5d11627b-2883-43cd-9c77-f81d54a7b56c)",
+        "Pickup rejected for PK-20261017-352890 at 2026-10-17T15:03:18+08:00: window opens at 16:00 (request f38b2dd6-4a90-4e75-a47e-5127b810427d)",
+        "取件时段尚未开始，禁止提前确认 | PK-20261105-839146 | 2026-11-05 07:52:41 | 0ac9ce71-d21b-4452-b04d-c058e8ea8df4"
+      ],
+      "pickup_after_window_end": [
+        "订单 PK-20260713-005285 取件确认失败：2026-07-13T10:42:11+08:00 晚于预约结束时间 10:00，request_id=6b51b8ed-832c-4c8a-85ba-65715d6454e2",
+        "订单 PK-20260802-713505 取件确认失败：2026-08-02T15:57:29+08:00 晚于预约结束时间 15:00，request_id=ea0d2178-443f-4d1a-b12f-cda1e87d7a49",
+        "Pickup rejected for PK-20260921-040127 at 2026-09-21T11:35:36+08:00: window closed at 11:30 (request 42d6f508-8651-47d4-973c-8f33205a2bcf)",
+        "Pickup rejected for PK-20261017-352891 at 2026-10-17T17:03:18+08:00: window closed at 17:00 (request a3303791-e8a7-4cc8-a510-97a5fb802526)",
+        "Pickup window already closed, rebook required | PK-20261105-839147 | 2026-11-05 09:52:41 | 48269e41-9ebd-4c38-96de-0af566783586"
+      ]
+    }
+  },
+  {
+    "slice": "project_boundary",
+    "project": "east-library",
+    "agent": "catalog-sync",
+    "tool": "index_book",
+    "category": "tool_failure",
+    "basis": "The east library runs its own search cluster. Recover disk space and clear the write block on that cluster, or restore its missing books-write alias after rollover. Identical messages from the west library require independent repairs.",
+    "groups": {
+      "east_catalog_disk_write_block": [
+        "Index book failed: books-write is read-only after disk usage exceeded flood-stage watermark",
+        "图书入索引失败，磁盘使用量超过最高水位，books-write 已被设为只读",
+        "Bulk item 27 rejected: cluster_block_exception, books-write blocked by disk flood stage"
+      ],
+      "east_catalog_write_alias_missing": [
+        "Index book failed: write alias books-write missing after rollover",
+        "图书入索引失败，索引滚动后找不到写入别名 books-write",
+        "批量写入第 43 条失败，require_alias=true，别名 books-write 不存在"
+      ]
+    }
+  },
+  {
+    "slice": "project_boundary",
+    "project": "west-library",
+    "agent": "catalog-sync",
+    "tool": "index_book",
+    "category": "tool_failure",
+    "basis": "The west library has separate storage and alias configuration. Free space and lift its disk-induced write block, or reattach its books-write alias to the new index. Changes to the east library cannot resolve either failure here.",
+    "groups": {
+      "west_catalog_disk_write_block": [
+        "Index book failed: books-write is read-only after disk usage exceeded flood-stage watermark",
+        "图书入索引失败，磁盘使用量超过最高水位，books-write 已被设为只读",
+        "Bulk item 91 rejected: cluster_block_exception, books-write blocked by disk flood stage"
+      ],
+      "west_catalog_write_alias_missing": [
+        "Index book failed: write alias books-write missing after rollover",
+        "图书入索引失败，索引滚动后找不到写入别名 books-write",
+        "批量写入第 16 条失败，require_alias=true，别名 books-write 不存在"
+      ]
+    }
+  },
+  {
+    "slice": "timeout_phase",
+    "project": "meeting-notes",
+    "agent": "minutes-assistant",
+    "tool": "transcribe_clip",
+    "category": "tool_failure",
+    "basis": "Connection attempts time out before reaching the speech listener and require restoring network reachability. Read timeouts occur after upload while the overloaded decoder queue delays the first response byte. Drain that queue or add decoder capacity.",
+    "groups": {
+      "speech_connect_timeout": [
+        "POST /speech/transcribe failed after 15s: ConnectTimeout while opening TCP connection to speech.internal:8443",
+        "POST /speech/transcribe 超时 15s，ConnectTimeout，无法与 speech.internal:8443 建立 TCP 连接",
+        "Transcription timed out: TCP handshake with speech.internal:8443 did not complete within 15 seconds",
+        "音频转写请求超时，连接 speech.internal:8443 等待 15 秒仍未建连，音频尚未发送"
+      ],
+      "speech_first_byte_timeout": [
+        "POST /speech/transcribe failed after 15s: ReadTimeout waiting for first byte from speech.internal:8443, decoder queue full",
+        "POST /speech/transcribe 超时 15s，ReadTimeout，音频已上传，解码队列积压，未收到首字节",
+        "Transcription timed out: no response headers within 15 seconds of upload, job still queued for a decoder",
+        "音频转写请求超时，上传后等待 15 秒仍无响应，任务尚在解码队列中"
+      ]
+    }
+  },
+  {
+    "slice": "image_size_limits",
+    "project": "museum-collection",
+    "agent": "exhibit-publisher",
+    "tool": "upload_cover",
+    "category": "tool_failure",
+    "basis": "The upload gateway checks encoded bytes and rejects files above 8 MiB. Re-encode those files at higher compression. The thumbnailer checks decoded pixel count and rejects images above 24 megapixels even when the file fits. Downsample those images before upload.",
+    "groups": {
+      "cover_encoded_bytes_over_limit": [
+        "Cover too large: JPEG payload 9632014 bytes exceeds upload limit 8388608 bytes",
+        "封面图过大，上传网关拒绝文件，JPEG 大小 9.7 MiB，限制 8 MiB",
+        "upload_cover rejected | stage=gateway | reason=payload_too_large | bytes=11039761 | max_bytes=8388608",
+        "展品封面上传失败，文件体积超限，实际 8.6 MiB，最大允许 8 MiB"
+      ],
+      "cover_decoded_pixels_over_limit": [
+        "Cover too large: decoded JPEG 6200x4200 exceeds thumbnail limit 24000000 pixels",
+        "封面图过大，缩略图服务拒绝解码，JPEG 分辨率 8000×4000，限制 2400 万像素",
+        "upload_cover rejected | stage=thumbnailer | reason=too_many_pixels | pixels=30000000 | max_pixels=24000000",
+        "展品封面上传失败，解码后总像素超限，实际 3600 万，最大允许 2400 万"
+      ]
+    }
+  }
+]

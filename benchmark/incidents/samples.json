@@ -1,0 +1,454 @@
+[
+  {
+    "slice": "dynamic", "project": "market", "agent": "checkout", "tool": "reserve_stock", "category": "tool_failure",
+    "basis": "The reservation lock is busy across orders. The order identifier and wait time belong to the attempt.",
+    "groups": {
+      "reservation-lock": [
+        "Order ORD-802943 failed to acquire reservation lock after 0.8 s",
+        "Order ORD-378640 failed to acquire reservation lock after 1.25 s",
+        "Order ORD-102957 failed to acquire reservation lock after 2 s",
+        "Order ORD-53MCKR failed to acquire reservation lock after 0.93 s",
+        "Order ORD-9WZ8PT failed to acquire reservation lock after 3.2 s",
+        "Order ORD-N7PS2J failed to acquire reservation lock after 1 s"
+      ]
+    }
+  },
+  {
+    "slice": "dynamic", "project": "market", "agent": "checkout", "tool": "charge_card", "category": "tool_failure",
+    "basis": "Only the request ID varies. The gateway drops the same reply each time.",
+    "groups": {
+      "gateway-reply-lost": [
+        "No reply from gateway for request req_X8wda4Br",
+        "No reply from gateway for request req_f29wPqrN",
+        "No reply from gateway for request req_HxYt3vJ8",
+        "No reply from gateway for request req_05tNWL2j",
+        "No reply from gateway for request req_A1tRw9Hz"
+      ]
+    }
+  },
+  {
+    "slice": "dynamic", "project": "market", "agent": "checkout", "tool": "reserve_stock", "category": "tool_failure",
+    "basis": "The basket numbers are instance IDs. Their overlap with HTTP status values is coincidental.",
+    "groups": {
+      "missing-basket": [
+        "Basket 401 missing from the session cache",
+        "Basket 403 missing from the session cache",
+        "Basket 429 missing from the session cache",
+        "Basket 502 missing from the session cache",
+        "Basket 732 missing from the session cache"
+      ]
+    }
+  },
+  {
+    "slice": "dynamic", "project": "dispatch", "agent": "scheduler", "tool": "claim_job", "category": "tool_failure",
+    "basis": "The same worker lease expires at different instants. Precision and time zone vary by client.",
+    "groups": {
+      "worker-lease-expired": [
+        "Worker lease expired at 2025-04-09T22:01:09Z before dispatch",
+        "Worker lease expired at 2025-04-09T22:13:51Z before dispatch",
+        "Worker lease expired at 2025-04-10T03:45:10.145Z before dispatch",
+        "Worker lease expired at 2025-04-11T15:02:38.831Z before dispatch",
+        "Worker lease expired at 2025-04-12T04:12:26+02:00 before dispatch",
+        "Worker lease expired at 2025-04-14T19:23:09-05:00 before dispatch"
+      ]
+    }
+  },
+  {
+    "slice": "dynamic", "project": "dispatch", "agent": "scheduler", "tool": "ack_event", "category": "tool_failure",
+    "basis": "Event UUIDs vary in content and case. The missing acknowledgement is common to all events.",
+    "groups": {
+      "ack-missing": [
+        "Event 350c1a3d-0b03-4fd5-ad21-8f04ab793321 was never acknowledged",
+        "Event 638ab891-f0a9-4bf8-9d01-c254b6eb7b53 was never acknowledged",
+        "Event 2c80dac5-1e99-4121-b7d9-81d2683196cd was never acknowledged",
+        "Event 13017F98-3519-45AD-805B-22D31BCA6BB9 was never acknowledged",
+        "Event 18AA3A72-00BD-4055-844F-358891BA796F was never acknowledged"
+      ]
+    }
+  },
+  {
+    "slice": "dynamic", "project": "market", "agent": "checkout", "tool": "quote_shipping", "category": "invalid_tool_args",
+    "basis": "The form rejects different customer strings for the same field. The failing field determines the fix.",
+    "groups": {
+      "postal-code-format": [
+        "Invalid postal code 'A1A 1B1' in shipping address",
+        "Invalid postal code '9410' in shipping address",
+        "Invalid postal code \"SW1A 1AA\" in shipping address",
+        "Invalid postal code \"N/A\" in shipping address",
+        "Invalid postal code '000-233' in shipping address"
+      ],
+      "region-format": [
+        "Invalid region 'North East' in shipping address",
+        "Invalid region \"New York\" in shipping address",
+        "Invalid region 'QC' in shipping address"
+      ]
+    }
+  },
+  {
+    "slice": "http", "project": "market", "agent": "checkout", "tool": "charge_card", "category": "tool_failure",
+    "basis": "The gateway routes authentication failures, permission failures, throttling and service outages to separate responders. Request latency varies within each response class.",
+    "groups": {
+      "gateway-authentication": [
+        "POST /charges returned HTTP 401 after 131 ms",
+        "POST /charges returned HTTP 401 after 332 ms",
+        "POST /charges returned HTTP 401 after 85 ms"
+      ],
+      "gateway-permission": [
+        "POST /charges returned HTTP 403 after 131 ms",
+        "POST /charges returned HTTP 403 after 81 ms",
+        "POST /charges returned HTTP 403 after 242 ms"
+      ],
+      "gateway-throttle": [
+        "POST /charges returned HTTP 429 after 332 ms",
+        "POST /charges returned HTTP 429 after 93 ms",
+        "POST /charges returned HTTP 429 after 105 ms",
+        "POST /charges returned HTTP 429 after 503 ms",
+        "POST /charges returned HTTP 429 after 85 ms",
+        "POST /charges returned HTTP 429 after 177 ms"
+      ],
+      "gateway-outage": [
+        "POST /charges returned HTTP 503 after 429 ms",
+        "POST /charges returned HTTP 503 after 177 ms",
+        "POST /charges returned HTTP 503 after 233 ms",
+        "POST /charges returned HTTP 503 after 94 ms"
+      ]
+    }
+  },
+  {
+    "slice": "http", "project": "dispatch", "agent": "courier", "tool": "print_label", "category": "tool_failure",
+    "basis": "A missing shipment, a carrier outage and a carrier timeout need different handling. The shipment path segment is per order.",
+    "groups": {
+      "shipment-missing": [
+        "GET /shipments/71328/label failed (status=404)",
+        "GET /shipments/81541/label failed (status=404)",
+        "GET /shipments/73579/label failed (status=404)"
+      ],
+      "carrier-unavailable": [
+        "GET /shipments/71328/label failed (status=503)",
+        "GET /shipments/12820/label failed (status=503)",
+        "GET /shipments/29104/label failed (status=503)"
+      ],
+      "carrier-timeout": [
+        "GET /shipments/81402/label failed (status=504)"
+      ]
+    }
+  },
+  {
+    "slice": "business", "project": "market", "agent": "checkout", "tool": "charge_card", "category": "tool_failure",
+    "basis": "In this processor's codebook 1207 means insufficient funds, 1208 means frozen account and 5109 means duplicate debit. The order number has no diagnostic value.",
+    "groups": {
+      "funds-low": [
+        "Debit rejected for order 718221 (error_code=1207)",
+        "Debit rejected for order 120703 (error_code=1207)",
+        "Debit rejected for order 222910 (error_code=1207)",
+        "Debit rejected for order 190263 (error_code=1207)"
+      ],
+      "account-frozen": [
+        "Debit rejected for order 718221 (error_code=1208)",
+        "Debit rejected for order 831900 (error_code=1208)",
+        "Debit rejected for order 910044 (error_code=1208)"
+      ],
+      "duplicate-debit": [
+        "Debit rejected for order 402310 (error_code=5109)",
+        "Debit rejected for order 993328 (error_code=5109)"
+      ]
+    }
+  },
+  {
+    "slice": "business", "project": "dispatch", "agent": "courier", "tool": "print_label", "category": "tool_failure",
+    "basis": "The carrier quotes machine-readable rejection codes. A bad destination (ADDR-17) and a restricted lane (ADDR-19) have different remedies, even for the same address.",
+    "groups": {
+      "destination-invalid": [
+        "Carrier returned code 'ADDR-17' for destination 'South Ferry'",
+        "Carrier returned code 'ADDR-17' for destination 'West Oaks'",
+        "Carrier returned code 'ADDR-17' for destination 'Richmond'"
+      ],
+      "lane-restricted": [
+        "Carrier returned code 'ADDR-19' for destination 'South Ferry'",
+        "Carrier returned code 'ADDR-19' for destination 'Green Hill'",
+        "Carrier returned code 'ADDR-19' for destination 'Hollywood'"
+      ]
+    }
+  },
+  {
+    "slice": "business", "project": "market", "agent": "billing", "tool": "post_ledger", "category": "tool_failure",
+    "basis": "A duplicate key and a missing parent row violate different constraints. The row number varies.",
+    "groups": {
+      "ledger-duplicate": [
+        "Insert failed with SQLSTATE 23505 on row 19",
+        "Insert failed with SQLSTATE 23505 on row 27",
+        "Insert failed with SQLSTATE 23505 on row 571"
+      ],
+      "ledger-parent-missing": [
+        "Insert failed with SQLSTATE 23503 on row 27",
+        "Insert failed with SQLSTATE 23503 on row 10",
+        "Insert failed with SQLSTATE 23503 on row 897"
+      ]
+    }
+  },
+  {
+    "slice": "business", "project": "market", "agent": "checkout", "tool": "charge_card", "category": "tool_failure",
+    "basis": "The issuer returns a stable alphabetic reason code. Expired cards require renewal, blocked cards require review and stolen cards require replacement.",
+    "groups": {
+      "card-expired": [
+        "Issuer declined authorization for card ending 2205 with reason EXPIRED",
+        "Issuer declined authorization for card ending 1432 with reason EXPIRED",
+        "Issuer declined authorization for card ending 5301 with reason EXPIRED"
+      ],
+      "card-blocked": [
+        "Issuer declined authorization for card ending 2205 with reason BLOCKED",
+        "Issuer declined authorization for card ending 8716 with reason BLOCKED",
+        "Issuer declined authorization for card ending 3763 with reason BLOCKED"
+      ],
+      "card-stolen": [
+        "Issuer declined authorization for card ending 5301 with reason STOLEN"
+      ]
+    }
+  },
+  {
+    "slice": "exception", "project": "market", "agent": "billing", "tool": "post_ledger", "category": "unhandled_error",
+    "basis": "The wrapper quotes the exception class. A missing key, a bad value and the wrong type point to different parser defects. File names are incidental.",
+    "groups": {
+      "parser-key": [
+        "Unhandled 'KeyError' while parsing 'march.csv'",
+        "Unhandled 'KeyError' while parsing 'returns.csv'",
+        "Unhandled 'KeyError' while parsing 'daily 01.csv'"
+      ],
+      "parser-value": [
+        "Unhandled 'ValueError' while parsing 'march.csv'",
+        "Unhandled 'ValueError' while parsing 'batch-b.csv'",
+        "Unhandled 'ValueError' while parsing 'credits.csv'"
+      ],
+      "parser-type": [
+        "Unhandled 'TypeError' while parsing 'returns.csv'",
+        "Unhandled 'TypeError' while parsing 'adjustments.csv'"
+      ]
+    }
+  },
+  {
+    "slice": "exception", "project": "dispatch", "agent": "courier", "tool": "print_label", "category": "unhandled_error",
+    "basis": "Timeouts at pool checkout, connection and response reading have different fixes. The retry counter varies in all three cases.",
+    "groups": {
+      "httpx-pool": [
+        "httpx.PoolTimeout while fetching label on attempt 1",
+        "httpx.PoolTimeout while fetching label on attempt 2",
+        "httpx.PoolTimeout while fetching label on attempt 3"
+      ],
+      "httpx-connect": [
+        "httpx.ConnectTimeout while fetching label on attempt 1",
+        "httpx.ConnectTimeout while fetching label on attempt 4",
+        "httpx.ConnectTimeout while fetching label on attempt 2"
+      ],
+      "httpx-read": [
+        "httpx.ReadTimeout while fetching label on attempt 2",
+        "httpx.ReadTimeout while fetching label on attempt 3",
+        "httpx.ReadTimeout while fetching label on attempt 4"
+      ]
+    }
+  },
+  {
+    "slice": "token", "project": "dispatch", "agent": "scheduler", "tool": "claim_job", "category": "tool_failure",
+    "basis": "Each job receives a random alphabetic lease token in the same slot. Retries can reuse a token. The scheduler always loses the renewal.",
+    "groups": {
+      "renewal-lost": [
+        "Could not renew lease kqrmvzp on worker pool east",
+        "Could not renew lease tqjhwlv on worker pool east",
+        "Could not renew lease nybkxpw on worker pool east",
+        "Could not renew lease nszpjlk on worker pool east",
+        "Could not renew lease vwpkqmh on worker pool east",
+        "Could not renew lease kqrmvzp on worker pool east",
+        "Could not renew lease rzdjqws on worker pool east",
+        "Could not renew lease bxtnhuk on worker pool east"
+      ]
+    }
+  },
+  {
+    "slice": "token", "project": "market", "agent": "billing", "tool": "post_ledger", "category": "tool_failure",
+    "basis": "Temporary staging directories have mixed-case alphabetic suffixes. These are all failures to reopen the same export.",
+    "groups": {
+      "temporary-export": [
+        "Cannot reopen /tmp/GfYkzv/export.csv after staging",
+        "Cannot reopen /tmp/mNpKQa/export.csv after staging",
+        "Cannot reopen /tmp/VKyjRf/export.csv after staging",
+        "Cannot reopen /tmp/pxZbLs/export.csv after staging",
+        "Cannot reopen /tmp/ghELtu/export.csv after staging",
+        "Cannot reopen /tmp/aRorkT/export.csv after staging"
+      ]
+    }
+  },
+  {
+    "slice": "token", "project": "dispatch", "agent": "scheduler", "tool": "ack_event", "category": "tool_failure",
+    "basis": "The broker allocates separate random consumer and channel aliases per connection. A restart loses the offset for all of them.",
+    "groups": {
+      "broker-offset": [
+        "Consumer xfwjn lost offset on channel bqtzk during restart",
+        "Consumer afgrp lost offset on channel wkrsb during restart",
+        "Consumer xfwjn lost offset on channel zvrnb during restart",
+        "Consumer pkzsy lost offset on channel wkrsb during restart",
+        "Consumer vlksr lost offset on channel wtxhf during restart",
+        "Consumer rgsqm lost offset on channel xkshp during restart"
+      ]
+    }
+  },
+  {
+    "slice": "mixed", "project": "dispatch", "agent": "courier", "tool": "print_label", "category": "tool_failure",
+    "basis": "Batch handles vary independently of the HTTP response. The same batch can hit both a payload limit and a rate limit.",
+    "groups": {
+      "batch-too-large": [
+        "Label batch psdkv rejected with HTTP 413 by carrier",
+        "Label batch btqwn rejected with HTTP 413 by carrier",
+        "Label batch ymajd rejected with HTTP 413 by carrier",
+        "Label batch crfzw rejected with HTTP 413 by carrier",
+        "Label batch krpjm rejected with HTTP 413 by carrier"
+      ],
+      "batch-rate-limited": [
+        "Label batch psdkv rejected with HTTP 429 by carrier",
+        "Label batch btqwn rejected with HTTP 429 by carrier",
+        "Label batch qhvra rejected with HTTP 429 by carrier",
+        "Label batch zgsyp rejected with HTTP 429 by carrier",
+        "Label batch mkgjs rejected with HTTP 429 by carrier"
+      ]
+    }
+  },
+  {
+    "slice": "mixed", "project": "market", "agent": "checkout", "tool": "reserve_stock", "category": "tool_failure",
+    "basis": "Order references rotate while the inventory check detects opposite stock discrepancies. Every order is reconciled independently.",
+    "groups": {
+      "stock-understated": [
+        "Recorded stock below physical count for order ref_fX21M",
+        "Recorded stock below physical count for order ref_N7Z4y",
+        "Recorded stock below physical count for order ref_WLk8d",
+        "Recorded stock below physical count for order ref_Sq24d"
+      ],
+      "stock-overstated": [
+        "Recorded stock above physical count for order ref_2Yrkf",
+        "Recorded stock above physical count for order ref_Br3Lk",
+        "Recorded stock above physical count for order ref_wJjj6",
+        "Recorded stock above physical count for order ref_7adTf"
+      ]
+    }
+  },
+  {
+    "slice": "meaning", "project": "market", "agent": "checkout", "tool": "charge_card", "category": "tool_failure",
+    "basis": "The two paths need opposite corrections to the fraud threshold. The account number can vary on either path.",
+    "groups": {
+      "risk-too-high": [
+        "Transfer blocked because risk limit is too high for account 8842",
+        "Transfer blocked because risk limit is too high for account 7089",
+        "Transfer blocked because risk limit is too high for account 1523"
+      ],
+      "risk-too-low": [
+        "Transfer blocked because risk limit is too low for account 8842",
+        "Transfer blocked because risk limit is too low for account 7089",
+        "Transfer blocked because risk limit is too low for account 6925"
+      ]
+    }
+  },
+  {
+    "slice": "meaning", "project": "market", "agent": "billing", "tool": "post_ledger", "category": "tool_failure",
+    "basis": "Debiting instead of crediting and crediting instead of debiting reverse the expected and observed values. Both fields are diagnostic even when quoted.",
+    "groups": {
+      "unexpected-debit": [
+        "Expected 'credit' but posted 'debit' on journal 714",
+        "Expected 'credit' but posted 'debit' on journal 882",
+        "Expected 'credit' but posted 'debit' on journal 129"
+      ],
+      "unexpected-credit": [
+        "Expected 'debit' but posted 'credit' on journal 714",
+        "Expected 'debit' but posted 'credit' on journal 671",
+        "Expected 'debit' but posted 'credit' on journal 418"
+      ]
+    }
+  },
+  {
+    "slice": "meaning", "project": "dispatch", "agent": "scheduler", "tool": "claim_job", "category": "tool_failure",
+    "basis": "Running a cancelled job and skipping a live job are opposite scheduler defects. The cancellation state and observed outcome identify the defect.",
+    "groups": {
+      "cancel-ignored": [
+        "Job 3312 was cancelled but ran anyway",
+        "Job 5981 was cancelled but ran anyway",
+        "Job 8721 was cancelled but ran anyway"
+      ],
+      "live-job-skipped": [
+        "Job 3312 was not cancelled but never ran",
+        "Job 5981 was not cancelled but never ran",
+        "Job 2109 was not cancelled but never ran"
+      ]
+    }
+  },
+  {
+    "slice": "meaning", "project": "dispatch", "agent": "courier", "tool": "print_label", "category": "tool_failure",
+    "basis": "A label generated before payment can ship unpaid goods. A label generated after cancellation can ship a void order. Both are distinct from a missing label.",
+    "groups": {
+      "label-before-payment": [
+        "Shipping label generated before payment for order 70221",
+        "Shipping label generated before payment for order 81044",
+        "Shipping label generated before payment for order 13904"
+      ],
+      "label-after-cancel": [
+        "Shipping label generated after cancellation for order 70221",
+        "Shipping label generated after cancellation for order 81044"
+      ],
+      "label-absent": [
+        "Shipping label never generated after payment for order 70221"
+      ]
+    }
+  },
+  {
+    "slice": "project", "project": "market", "agent": "support", "tool": "lookup_order", "category": "tool_failure",
+    "basis": "Market runs its own order index. Other projects share names and even inputs but own different incidents.",
+    "groups": {
+      "market-index": [
+        "Order 18427 missing from read replica",
+        "Order 99802 missing from read replica",
+        "Order 22416 missing from read replica",
+        "Order 18427 missing from read replica"
+      ]
+    }
+  },
+  {
+    "slice": "project", "project": "outlet", "agent": "support", "tool": "lookup_order", "category": "tool_failure",
+    "basis": "Outlet owns a different replica from Market and Dispatch.",
+    "groups": {
+      "outlet-index": [
+        "Order 18427 missing from read replica",
+        "Order 99802 missing from read replica",
+        "Order 22416 missing from read replica",
+        "Order 58216 missing from read replica"
+      ]
+    }
+  },
+  {
+    "slice": "project", "project": "dispatch", "agent": "support", "tool": "lookup_order", "category": "tool_failure",
+    "basis": "Dispatch owns a third independent replica.",
+    "groups": {
+      "dispatch-index": [
+        "Order 18427 missing from read replica",
+        "Order 99802 missing from read replica",
+        "Order 22416 missing from read replica"
+      ]
+    }
+  },
+  {
+    "slice": "scope", "project": "market", "agent": "checkout", "tool": "lookup_order", "category": "tool_failure",
+    "basis": "The checkout reader is isolated from support even in the same project. This repeats support's exact titles in the project slice.",
+    "groups": {
+      "checkout-index": [
+        "Order 18427 missing from read replica",
+        "Order 99802 missing from read replica",
+        "Order 22416 missing from read replica"
+      ]
+    }
+  },
+  {
+    "slice": "scope", "project": "market", "agent": "checkout", "tool": "lookup_archive", "category": "tool_failure",
+    "basis": "The archive reader has a separate replica and repair path from the current order reader.",
+    "groups": {
+      "archive-index": [
+        "Order 18427 missing from read replica",
+        "Order 99802 missing from read replica",
+        "Order 22416 missing from read replica"
+      ]
+    }
+  }
+]

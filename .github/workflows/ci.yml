@@ -40,6 +40,11 @@ jobs:
           if not score >= 0.95:
               raise SystemExit(f"holdout exact@1 {score:.2%} is below 95%")
           PY
+      - name: Score incident grouping on frozen traces
+        if: ${{ !cancelled() && matrix.python == '3.12' && steps.install.outcome == 'success' }}
+        run: |
+          python -I -B benchmark/incidents/score.py --split dev --json incidents-dev.json
+          python -I -B benchmark/incidents/score.py --split holdout --json incidents-holdout.json
       - name: Record the tested revision
         if: always()
         run: |
@@ -52,6 +57,7 @@ jobs:
           path: |
             junit.xml
             bench.json
+            incidents-*.json
             run.txt
           if-no-files-found: error
 

@@ -53,6 +53,7 @@ nav:
   - Integrations: integrations.md
   - Ask your coding assistant (MCP): mcp.md
   - How Tracedown decides: HOW-IT-DECIDES.md
+  - Incident grouping and severity: incident-grouping.md
   - Agent release checks: regression.md
   - Benchmarks: benchmarks.md
   - Tutorials:
