@@ -134,3 +134,25 @@ def test_status_needs_http_context_and_namespaced_code_needs_failure_context():
     assert semantic_key("rejected [INV-1207]") == semantic_key("返回 INV-1207") == ("code:INV-1207",)
     assert semantic_key("order [INV-1207] failed") == semantic_key("failed [ORD-1207]") == ()
     assert normalize("REF-20251023-8080 rejected") == "<id> rejected"
+
+
+@pytest.mark.parametrize("text", [
+    "AGT-320: task failed", "operation failed (AGT-320)", "进程退出【AGT-320】", "同步失败（AGT-320）",
+])
+def test_machine_code_positions(text):
+    assert semantic_key(text) == ("code:AGT-320",)
+
+
+@pytest.mark.parametrize("text", [
+    "order (AGT-320)", "ticket [USR-320]", "account [ID-281]", "用户（USR-102）",
+    "job [23503] insert failed", "batch (23505)", "items (403)", "version 4.2.1", "REQ-321: reset",
+])
+def test_protocol_like_references_are_not_evidence(text):
+    assert semantic_key(text) == ()
+
+
+def test_protocol_positions_preserve_detailed_status():
+    assert semantic_key("GET reports/old returned 403") == ("http:403",)
+    assert semantic_key("请求被拒绝（403）") == ("http:403",)
+    assert semantic_key("mail rejected (550 5.7.1)") == ("smtp:550 5.7.1",)
+    assert semantic_key("数据库插入失败 (23503)") == ("code:23503",)

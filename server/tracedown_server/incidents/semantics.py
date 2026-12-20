@@ -33,7 +33,8 @@ _RULES = (
     _rule("pool timeout", _TIMEOUT, r"pool ?timeout|acquir.{0,24}connection|连接池|获取连接"),
     _rule("connection refused", r"connection refused|connect refused|拒绝连接|连接被拒"),
     _rule("connection reset", r"connection reset|连接.{0,4}重置"),
-    _rule("dns failure", r"\bdns\b|域名|host ?name", r"nxdomain|not found|resolution failed|cannot resolve|无法解析|解析失败|不存在"),
+    _rule("dns failure", r"\bdns\b|域名|host ?name|主机", r"nxdomain|not found|resolution failed|cannot resolve|无法解析|解析失败|不存在"),
+    _rule("link expired", r"\b(?:url|link)\b|链接|下载地址", r"expired|expiry|过期|失效|已过有效期"),
     _rule("certificate expired", r"\bcert(?:ificate)?\b|证书", r"expired|过期"),
     _rule("certificate untrusted", r"\bcert(?:ificate)?\b|证书", r"unknown ca|self signed|untrusted|unknown authority|不受信任|自签名|未知颁发"),
     _rule("token expired", r"\b(?:token|jwt)\b|令牌|凭证", r"expired|过期"),
@@ -41,13 +42,16 @@ _RULES = (
     _rule("signature mismatch", r"signature|签名|验签", r"invalid|mismatch|does not match|验签失败|签名验证失败|不匹配|不一致|无效"),
     _rule("rate limit", r"too many requests|rate limit|throttl|requests per (?:second|minute)|限流|请求.{0,8}频繁|请求速率"),
     _rule("quota exhausted", r"\bquota\b|配额|额度", r"exhausted|exceeded|用尽|耗尽|超出|不足"),
-    _rule("disk capacity", r"\bdisk\b|磁盘|存储空间|on device", r"full|no space|flood stage|watermark|空间不足|已满|水位|用尽"),
+    _rule("disk capacity", r"\bdisk\b|磁盘|存储空间|device", r"full|no space|out of space|flood stage|watermark|空间不足|已满|水位|用尽"),
+    _rule("storage quota", r"disk quota|storage quota|磁盘配额|存储配额", r"exceeded|over |exhausted|已用完|耗尽|不足|超出"),
     _rule("schema exists", r"\bschema\b|数据库模式", _EXISTS),
     _rule("schema permission", r"\bschema\b|数据库模式", _DENIED),
     _rule("alias missing", r"\balias\b|别名", _MISSING),
     _rule("file missing", r"\bfile\b|文件", _MISSING),
     _rule("file exists", r"\bfile\b|文件", _EXISTS),
     _rule("file permission", r"\bfile\b|文件", _DENIED),
+    _rule("directory missing", r"\b(?:directory|folder)\b|目录|文件夹", _MISSING),
+    _rule("directory read only", r"\b(?:directory|folder)\b|目录|文件夹", r"read only|reading only|只读|仅可读"),
     _rule("bucket missing", r"\bbucket\b|存储桶", _MISSING),
     _rule("table missing", r"\btable\b|数据表", _MISSING),
     _rule("column missing", r"\bcolumn\b|字段|数据列", _MISSING),
@@ -55,7 +59,8 @@ _RULES = (
     _rule("insufficient funds", r"insufficient (?:funds|balance)|余额不足|资金不足"),
     _rule("insufficient inventory", r"out of stock|insufficient (?:stock|inventory)|库存不足|缺货"),
     _rule("unique constraint", r"duplicate key|unique (?:constraint|violation)|唯一(?:键|约束|索引).{0,8}(?:冲突|违反|重复)|违反.{0,8}唯一约束|主键重复"),
-    _rule("foreign key constraint", r"foreign key|外键", r"violation|violates|fails|违反|冲突|失败"),
+    _rule("foreign key constraint", r"foreign key|外键|key .{1,80}not present in table", r"violation|violates|fails|not present in table|违反|冲突|失败"),
+    _rule("not null constraint", r"not null (?:constraint|violation)|cannot be null|非空约束|字段.{1,24}不能为空"),
     _rule("deadlock", r"\bdeadlock\b|死锁"),
     _rule("lock timeout", _TIMEOUT, r"lock wait|waiting for (?:\w+ ){0,2}lock|锁等待|等待.{0,6}锁"),
     _rule("before time window", r"window (?:opens|not yet open)|before.{0,15}window|早于.{0,12}(?:时间|开始)|(?:时段|窗口).{0,8}(?:未开始|未开启)"),
@@ -74,17 +79,30 @@ _EQUIVALENT = {
     "connection refused": "code:ECONNREFUSED",
     "connection reset": "code:ECONNRESET",
     "disk capacity": "code:ENOSPC",
+    "storage quota": "code:EDQUOT",
     "payload size limit": "code:PAYLOAD_TOO_LARGE",
     "pixel limit": "code:TOO_MANY_PIXELS",
     "schema exists": "code:42P06",
     "unique constraint": "code:23505",
     "foreign key constraint": "code:23503",
+    "not null constraint": "code:23502",
     "deadlock": "code:40P01",
 }
 _BY_ID = {value: key for key, value in _EQUIVALENT.items()}
+_BY_ID.update({
+    "exception:UnknownHostException": "dns failure",
+    "exception:FileNotFoundError": "file missing",
+    "exception:FileNotFoundException": "file missing",
+    "exception:FileExistsError": "file exists",
+    "exception:ConnectionRefusedError": "connection refused",
+    "exception:ConnectionResetError": "connection reset",
+    "exception:ConnectTimeoutException": "connect timeout",
+    "exception:ReadTimeoutException": "read timeout",
+    "code:ENOTFOUND": "dns failure",
+})
 # Qualifiers which change the cause must not disappear in a short label.
 _CONTRADICTION = re.compile(
-    r"\b(?:never|not (?!found\b|authorized\b|yet open\b|complete\b|create\b|exist\b|match\b)|"
+    r"\b(?:never|not (?!(?:known|found|authorized|yet open|complete|create|exist|match|present in table|null)\b)|"
     r"above|below|increase|decrease|debit|credit|allow|deny)\b|"
     r"高于|低于|并非|没有过期|未过期|未超时|未超过|未超限|没有超时", re.I,
 )
@@ -95,7 +113,7 @@ _GENERIC = {"code:INTERNAL_ERROR", "code:BAD_REQUEST", "code:UNKNOWN_ERROR", "co
             "code:VALIDATION_ERROR", "code:INVALID_ARGUMENT", "code:INVALID_INPUT"}
 _SPECIFIC = re.compile(
     r"code:(?:E[0-9]{3,8}|[0-9]{4,6}|[0-9]{2}[A-Z][A-Z0-9]{2}|[A-Z]{2,10}[-_]?[0-9]{2,6}|"
-    r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+|ECONNABORTED|EACCES|ETIMEDOUT|ENOENT|EPIPE|EEXIST)"
+    r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+|ECONNABORTED|EACCES|ETIMEDOUT|ENOENT|EPIPE|EEXIST|EPERM|EROFS)"
 )
 
 
@@ -103,6 +121,8 @@ def identify(normalized: str, signals: tuple[str, ...]) -> Fault | None:
     """Resolve only unambiguous causes. Leave other messages to Drain."""
     if len(normalized) > 2048:
         return None
+    if len(signals) == 1 and signals[0].startswith("smtp:"):
+        return Fault("SMTP " + signals[0][5:], signals)
     if len(signals) > 1:
         # A transport status can wrap one business error. Both must agree.
         if len(signals) == 2 and signals[0].startswith("code:") and signals[1].startswith("http:"):
@@ -117,6 +137,19 @@ def identify(normalized: str, signals: tuple[str, ...]) -> Fault | None:
     reasons = {label for label, checks in _RULES if all(p.search(text) for p in checks)}
     if key in _BY_ID:
         reasons.add(_BY_ID[key])
+    if key == "exception:SocketTimeoutException":
+        if re.search(r"\bread\b|读取|读超时", text, re.I):
+            reasons.add("read timeout")
+        if re.search(r"\bconnect\b|建连|连接超时", text, re.I):
+            reasons.add("connect timeout")
+    if "storage quota" in reasons:
+        reasons.discard("quota exhausted")
+    if "directory missing" in reasons:
+        reasons.discard("file missing")
+    if key == "http:403" and not reasons and re.search(
+            r"permissions? (?:deny|denied)|lacks? (?:read |write )?access|access denied|无权|未获.{0,20}权限|权限不足",
+            text, re.I):
+        reasons.add("insufficient permission")
     if len(reasons) > 1:
         # An ambiguous message can repeat exactly. Do not let Drain turn
         # a differing cause into a wildcard in an otherwise similar title.
@@ -128,6 +161,9 @@ def identify(normalized: str, signals: tuple[str, ...]) -> Fault | None:
         return None
 
     label = reasons.pop()
+    if (key, label) in {("code:28", "disk capacity"), ("code:122", "storage quota")}:
+        # A numeric errno alone is platform-specific. Require matching prose.
+        key = ""
     if label.endswith((" permission", " missing")):
         # Reading a file and overwriting it may need different privileges.
         actions = {m.group().lower() for m in _OPERATION.finditer(normalized)}
@@ -141,7 +177,7 @@ def identify(normalized: str, signals: tuple[str, ...]) -> Fault | None:
         # Insufficient privilege alone doesn't say which resource was denied.
         key = ""
     # Do not invent an observed exception or error code for natural language.
-    if key == _EQUIVALENT.get(label):
+    if key == _EQUIVALENT.get(label) or (key.startswith("exception:") and _BY_ID.get(key) == label):
         key = ""
     ids = (key,) if key else ()
     if key.startswith("http:"):

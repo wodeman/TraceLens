@@ -134,6 +134,11 @@ def test_ambiguous_or_conflicting_tool_errors_keep_their_context(store, one, two
     ("reason=PAYLOAD_TOO_LARGE", "文件体积超限"),
     ("code=ERR_SYNC_45 retry failed", "远端报错 code=ERR_SYNC_45"),
     ("HTTP 422 validation failed code=FORM-729", "表单提交失败，错误码 FORM-729，HTTP 422"),
+    ("SMTP reply: 550 5.7.1 blocked", "发送失败（550 5.7.1）"),
+    ("Failed: UnknownHostException", "域名解析失败"),
+    ("SQLSTATE 23502", "写入时违反非空约束"),
+    ("Cannot write: [Errno 28] no space left on device", "存储写入失败 ENOSPC"),
+    ("BIZ-901: upstream failed", "操作未完成（BIZ-901）"),
 ])
 def test_bilingual_match_is_order_independent_and_project_local(store, one, two):
     for idx, (left, right) in enumerate(((one, two), (two, one))):
@@ -159,6 +164,10 @@ def test_bilingual_match_is_order_independent_and_project_local(store, one, two)
     ("code=E7341 disk full", "code=E7341 token expired"),
     ("code=SYNC-31 disk full", "code=SYNC-31 token expired"),
     ("code=VALIDATION_ERROR name", "code=VALIDATION_ERROR age"),
+    ("550 5.7.1 failure", "550 5.1.1 failure"),
+    ("HTTP 403 link expired", "HTTP 403 access denied"),
+    ("SocketTimeoutException on read", "SocketTimeoutException on connect"),
+    ("SQLSTATE 23503", "SQLSTATE 23502"),
     ("read timeout", "read timeout and connect timeout"),
     ("ReadTimeout: certificate expired", "ReadTimeout: token expired"),
     ("code=INF-121 token expired and disk full", "code=INF-121 certificate expired and disk full"),

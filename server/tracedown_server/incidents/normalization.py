@@ -56,7 +56,7 @@ _RESPONSE = (
     rf"|(?:(?<=HTTPError[:：] )|(?<=HTTPError[:：]))[1-5][0-9]{{2}}{_RIGHT})"
 )
 _HTTP_REQUEST = re.compile(
-    r"(?i)\b(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s+(?:/|https?://)\S+\s*"
+    r"(?i)\b(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s+\S*/\S*\s*"
     r"(?:returned|responded with|返回)\s*$"
 )
 _AFTER_RETURN = r"(?i:(?<=返回 )|(?<=返回)|(?<=returned )|(?<=responded with ))"
@@ -85,11 +85,25 @@ _BARE_CODE = (
     rf"(?P<bare>{'|'.join(sorted(_ERRNO_NAMES))}|E[0-9]{{3,8}}"
     rf"|ERR(?:OR)?[_-](?!CODE{_RIGHT})[A-Z0-9_][A-Z0-9_-]{{0,39}})"
 )
-# Unlabelled namespaced codes need both a format and a failure context.
-_PREFIXED = rf"(?P<prefixed>(?:(?<=\[)(?=[A-Z_-]{{3,11}}[0-9]{{2,6}}\])|{_AFTER_RETURN})[A-Z]{{2,10}}[-_][0-9]{{2,6}})"
-_FAILURE = re.compile(r"(?i)(?:\b(?:error|failed|rejected|failure|returned)|失败|拒绝|错误|返回)\s*[:：]?\s*\[?$")
+# Recognize codes in protocol positions, not arbitrary IDs inside a sentence.
+_PREFIXED = (
+    rf"(?P<prefixed>(?:{_AFTER_RETURN}|(?<=[\[【(（])(?=[A-Z_-]{{3,11}}[0-9]{{2,6}}[\]】)）])"
+    r"|^(?=[A-Z_-]{3,11}[0-9]{2,5}(?:[\s:：]|$)))[A-Z]{2,10}[-_][0-9]{2,6})"
+)
+_REFERENCE = re.compile(
+    r"(?i)(?:\b(?:order|invoice|tracking|shipment|reference|ticket|request|job|user|account|id)|"
+    r"单号|订单|流水号|编号|工单|用户|账号)\s*(?:id|no)?\s*[:：=#]?\s*[\[【(（]?$"
+)
+# Preserve the complete enhanced SMTP reply. The first three digits alone
+# are too broad to separate e.g. different permanent delivery failures.
+_SMTP = r"(?P<smtp>[45][0-9]{2}\s+[45]\.[0-7]\.[0-9]{1,3})(?![\d.])"
+_STATUS_PARENS = r"(?P<status_parens>(?<=[（(])[45][0-9]{2}(?=[）)]))"
+_REJECTED = re.compile(r"(?i)(?:rejected|forbidden|unauthorized|denied|拒绝|未授权|禁止)\s*[（(]$")
+_CONSTRAINT = r"(?P<constraint>(?<=[\[【(（])2350[235](?=[\]】)）]))"
+_DATABASE = re.compile(r"(?i)\b(?:insert|update|table|column|sql|constraint|key|null)\b|写入|落库|入库|非空|为空|数据库|主键|外键|约束")
 _SIGNAL = re.compile(
-    rf"{_LEFT}(?:{_HTTP_FIELD}|{_SQLSTATE_FIELD}|{_ERRNO_FIELD}|{_CODE_FIELD}|{_ERROR_FIELD}|{_RESPONSE}|"
+    rf"{_LEFT}(?:{_HTTP_FIELD}|{_SQLSTATE_FIELD}|{_ERRNO_FIELD}|{_CODE_FIELD}|{_ERROR_FIELD}|{_SMTP}|{_RESPONSE}|"
+    rf"{_STATUS_PARENS}|{_CONSTRAINT}|"
     rf"(?:{_EXCEPTION}|{_BARE_CODE}|{_RETURNED}|{_PREFIXED}){_RIGHT})"
 )
 
@@ -123,7 +137,7 @@ def _identifier(match: re.Match[str]) -> tuple[str, str] | None:
     value = match[kind].strip(_DELIMITERS).replace("－", "-")
     private = _after(_PRIVATE, match)
     # "request: E1234" can be a reference. "request: HTTP 403" has a clear label.
-    if private and (kind in ("bare", "exception", "response") or
+    if private and (kind in ("bare", "exception", "response", "smtp", "prefixed", "constraint") or
                     (private["assigned"] and not private["generic"])):
         return None
     numeric = value.lstrip("-").isdigit()
@@ -133,10 +147,21 @@ def _identifier(match: re.Match[str]) -> tuple[str, str] | None:
         return None
     if kind == "returned" and not _after(_HTTP_REQUEST, match):
         return None
-    if kind == "prefixed" and (not _after(_FAILURE, match) or
-                               re.match(r"(?:ORD|ORDER|REQ|ID|SO|PK|SK|API|TOKEN)[-_]", value)):
+    if kind == "smtp":
+        reply, status = value.split()
+        if reply[0] != status[0]:
+            return None
+        return f"SMTP {reply} {status}", f"smtp:{reply} {status}"
+    if kind == "prefixed" and (_after(_REFERENCE, match) or
+                               re.match(r"(?:ORD|ORDER|REQ|ID|SO|PK|SK|API|TOKEN|REF|USER|TRACE|UUID|INVNO)[-_]", value)):
         return None
-    if kind in ("http", "response", "returned"):
+    if kind == "status_parens" and not _after(_REJECTED, match):
+        return None
+    if kind == "constraint":
+        context = match.string[max(0, match.start()-64):match.end()+64]
+        if _after(_REFERENCE, match) or not _DATABASE.search(context):
+            return None
+    if kind in ("http", "response", "returned", "status_parens"):
         return f"HTTP {value}", f"http:{value}"
     if kind == "exception":
         return value, f"exception:{value}"
@@ -184,7 +209,7 @@ def classify(text: str) -> tuple[str, tuple[str, ...]]:
             else:
                 signals = (match,)
             identifiers = [item for m in signals if (item := _identifier(m))]
-            if not identifiers and kind == "returned":
+            if not identifiers and kind in ("returned", "status_parens", "constraint"):
                 parts.append("<n>")
                 continue
             if not identifiers and kind in ("code", "error"):
