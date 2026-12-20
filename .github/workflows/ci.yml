@@ -1,22 +1,59 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]  # release.yml calls this workflow for these tags
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   core:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "${{ matrix.python }}" }
-      - run: pip install -e ./sdk/python -e "./server[dev]"
-      - run: pytest -q
+      - id: install
+        run: pip install -e ./sdk/python -e "./server[dev]"
+      - run: pytest -q --junitxml=junit.xml
+      - name: Test the release version check
+        if: matrix.python == '3.12'
+        run: python -m unittest discover -s scripts
+      - name: Check the generated web API types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python server/scripts/generate_api_types.py --check
       - name: RCA benchmark (holdout) must not regress
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           python benchmark/score.py --split holdout --json bench.json
-          python -c "import json,sys; r=json.load(open('bench.json'))['agent-tracedown']; sys.exit(0 if r['exact@1'] >= 0.95 else 1)"
+          python - <<'PY'
+          import json
+          with open("bench.json") as f:
+              score = json.load(f)["agent-tracedown"]["exact@1"]
+          if not score >= 0.95:
+              raise SystemExit(f"holdout exact@1 {score:.2%} is below 95%")
+          PY
+      - name: Record the tested revision
+        if: always()
+        run: |
+          printf 'sha=%s\nrun_id=%s\nrun_attempt=%s\npython=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${{ matrix.python }}" > run.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-py${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            junit.xml
+            bench.json
+            run.txt
+          if-no-files-found: error
 
   web:
     # The web app, built both ways: the standalone server (Docker image) and the static
@@ -42,7 +79,7 @@ jobs:
           from tracedown_server.storage import SQLiteStore
           assert web_available(), "static export missing"
           c = TestClient(create_app(SQLiteStore(":memory:")))
-          for path in ("/", "/runs/", "/runs/some-id/", "/incidents/1/", "/analytics/"):
+          for path in ("/", "/runs/", "/runs/some-id/", "/incidents/1/", "/analytics/", "/releases/"):
               r = c.get(path)
               assert r.status_code == 200 and "<html" in r.text, path
           print("web app served")
@@ -69,10 +106,22 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+        env:
+          NODE_OPTIONS: >-
+            --test-reporter=spec --test-reporter-destination=stdout
+            --test-reporter=junit --test-reporter-destination=junit.xml
       - name: Vercel AI SDK v6 and v5
         run: |
-          TDN_AI_PKG=ai-v6 node --import tsx --test test/ai-sdk.test.ts
-          TDN_AI_PKG=ai-v5 node --import tsx --test test/ai-sdk.test.ts
+          for sdk in ai-v6 ai-v5; do
+            TDN_AI_PKG="$sdk" node --import tsx --test \
+              --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=junit --test-reporter-destination="junit-$sdk.xml" test/ai-sdk.test.ts
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-node${{ matrix.node }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sdk/typescript/junit*.xml
 
   frameworks:
     runs-on: ubuntu-latest
@@ -85,7 +134,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install pytest -e "./sdk/python[${{ matrix.extra }}]"
-      - run: PYTHONPATH=sdk/python pytest -q sdk/python/tests/integrations
+      - run: PYTHONPATH=sdk/python pytest -q sdk/python/tests/integrations --junitxml=junit.xml
       - name: MCP 1.x too (most projects still use it)
         if: matrix.extra == 'mcp'
-        run: pip install "mcp>=1.30,<2" && PYTHONPATH=sdk/python pytest -q sdk/python/tests/integrations
+        run: pip install "mcp>=1.30,<2" && PYTHONPATH=sdk/python pytest -q sdk/python/tests/integrations --junitxml=junit-mcp1.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: framework-${{ matrix.extra }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: junit*.xml

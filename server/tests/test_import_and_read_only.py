@@ -93,4 +93,4 @@ def test_synced_folders_are_recognized():
     assert cli.synced_folder("/Users/n/Library/CloudStorage/OneDrive-Personal/x/tracedown.db")
     assert cli.synced_folder("/Users/n/Dropbox/t.db")
     assert not cli.synced_folder("/Users/n/.tracedown/tracedown.db")
-    assert cli.default_db().endswith("/.tracedown/tracedown.db")
+    assert cli.default_db() == os.path.join(os.path.expanduser("~"), ".tracedown", "tracedown.db")

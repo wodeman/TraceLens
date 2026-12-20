@@ -52,7 +52,7 @@ test("TypeScript runs get the same diagnosis as Python runs", { skip: !hasServer
   for (const fn of Object.values(ALL)) await fn().catch(() => undefined);
   const ts = summary(await waitAnalyzed("ts", 5));
 
-  execFileSync("python3", ["-c", `
+  execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"), ["-c", `
 import sys; sys.path[:0] = ${JSON.stringify([resolve(REPO, "sdk/python"), resolve(REPO, "server")])}
 import agent_tracedown as tdn
 from tracedown_server.demo import agents as d

@@ -81,7 +81,7 @@ test("identical payloads are stored once", async () => {
 test("payload digests match the Python SDK byte for byte", () => {
   const value = { b: [1, 2.5, "x"], a: { "é": "naïve ☕ 😀", z: null, y: true }, "tab\t": "line\nbreak \"q\"" };
   const ts = tdn.canonicalJson(value);
-  const py = execFileSync("python3", ["-c",
+  const py = execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"), ["-c",
     "import json,sys; v=json.loads(sys.stdin.buffer.read()); print(json.dumps(v, sort_keys=True, default=str))"],
     { input: JSON.stringify(value), encoding: "utf8" }).trimEnd();
   assert.equal(ts, py);

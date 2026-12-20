@@ -123,7 +123,7 @@ def test_wrong_tool_detected_on_the_failing_step(mem):
 
 # ----------------------------------------------------------------------------- v1.2 drift
 
-def test_drift_report_written_automatically_and_notified(env):
+def test_drift_report_written_automatically_and_notified(env, hook_dns):
     client, mem, sink, app = env
     hooks.create(app.state.store, "slack", {"url": "https://hooks.slack.test/x"}, ["drift.detected"], "low")
     for i in range(30):
@@ -173,7 +173,7 @@ def test_z_test_and_jsd():
 
 # ----------------------------------------------------------------------------- v1.3 incidents
 
-def test_incident_clusters_runs_and_notifies_all_three_services(env):
+def test_incident_clusters_runs_and_notifies_all_three_services(env, hook_dns):
     client, mem, sink, app = env
     store = app.state.store
     hooks.create(store, "slack", {"url": "https://hooks.slack.test/T/B/x"}, min_severity="low")
@@ -264,7 +264,7 @@ def test_different_causes_make_different_incidents_and_successes_make_none(env):
     assert cats == ["bad_llm_output", "hallucination", "loop", "stale_source"]
 
 
-def test_hook_test_endpoint_and_failed_delivery_is_logged(env):
+def test_hook_test_endpoint_and_failed_delivery_is_logged(env, hook_dns):
     client, mem, sink, app = env
     h = client.post("/api/v1/hooks", json={"kind": "webhook", "config": {"url": "https://example.test/hook"}}).json()
     assert client.post(f"/api/v1/hooks/{h['id']}/test").json()["results"][0]["ok"]

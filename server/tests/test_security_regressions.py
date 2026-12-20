@@ -51,7 +51,7 @@ def calendar():
         pass
 
 
-def test_project_admin_cannot_create_or_see_global_hooks(two_projects):
+def test_project_admin_cannot_create_or_see_global_hooks(two_projects, hook_dns):
     c, keys, boot, sink, app = two_projects
     r = c.post("/api/v1/hooks", json={"kind": "webhook", "config": {"url": "https://evil.example/a"}},
                headers=keys[("A", "admin")])
@@ -168,7 +168,7 @@ def test_hook_urls_to_private_addresses_are_refused():
         hooks.create(store, "github", {"repo": "a/b", "token": "t", "api_url": "https://10.0.0.5"})
 
 
-def test_failed_delivery_does_not_echo_response_body():
+def test_failed_delivery_does_not_echo_response_body(hook_dns):
     from tracedown_server import incidents
     store = SQLiteStore(":memory:")
     store.ensure_schema(hooks.SCHEMA + incidents.SCHEMA)

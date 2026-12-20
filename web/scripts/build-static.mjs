@@ -5,6 +5,7 @@
 //
 // Output: server/tracedown_server/web/ (not committed; the release workflow builds it).
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dest = join(web, "..", "server", "tracedown_server", "web");
 rmSync(join(web, "out"), { recursive: true, force: true });
-execFileSync("npx", ["next", "build"], {
+execFileSync(process.execPath, [createRequire(import.meta.url).resolve("next/dist/bin/next"), "build"], {
   cwd: web, stdio: "inherit",
   env: { ...process.env, TDN_STATIC_EXPORT: "1", NEXT_TELEMETRY_DISABLED: "1" },
 });

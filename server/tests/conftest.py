@@ -15,6 +15,21 @@ import pytest
 URL = os.environ.get("TDN_TEST_DATABASE_URL")
 
 
+@pytest.fixture
+def hook_dns(monkeypatch):
+    """Simulated destinations for tests with a fake notification transport."""
+    import socket
+    resolve = socket.getaddrinfo
+
+    def lookup(host, port, *args, **kwargs):
+        if host in {"hooks.slack.test", "example.test", "b.example", "ops.example",
+                    "h.example", "api.github.com", "events.pagerduty.com"}:
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", port))]
+        return resolve(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+
 @pytest.fixture(autouse=True)
 def _store_backend(monkeypatch, request):
     if not URL:
