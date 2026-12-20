@@ -116,6 +116,18 @@ _SPECIFIC = re.compile(
     r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+|ECONNABORTED|EACCES|ETIMEDOUT|ENOENT|EPIPE|EEXIST|EPERM|EROFS)"
 )
 
+_CONSTRAINT_NAME = re.compile(r"(?i)(?<![a-z0-9_])[a-z][a-z0-9_]{1,57}_(?:fkey|key|pkey)(?![a-z0-9_])")
+_QUOTED_CONSTRAINT = re.compile(
+    r"""(?i)(?:\bconstraint\b|唯一约束|外键约束)\s*["'\x60]([a-z_][a-z0-9_]{0,62})["'\x60]"""
+)
+
+
+def constraint_names(text: str, normalized: str) -> tuple[str, ...]:
+    """Only use schema identifiers in the scope digest, never record offending values."""
+    names = set(_CONSTRAINT_NAME.findall(normalized))
+    names.update(_QUOTED_CONSTRAINT.findall(text[:2048]))
+    return tuple(sorted(names))
+
 
 def identify(normalized: str, signals: tuple[str, ...]) -> Fault | None:
     """Resolve only unambiguous causes. Leave other messages to Drain."""

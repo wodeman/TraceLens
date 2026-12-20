@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from .normalization import classify
-from .semantics import identify
+from .semantics import constraint_names, identify
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incident_templates (
@@ -148,7 +148,13 @@ class Message:
             return literal
         # A concept is an exact key. Never let wildcard generalization merge
         # neighboring concepts such as two phases of a network timeout.
-        scope = _digest(["semantic", *boundary, fault.label, fault.identifiers, reasons, operations])
+        evidence = ["semantic", *boundary, fault.label, fault.identifiers, reasons, operations]
+        if fault.label in ("unique constraint", "foreign key constraint"):
+            # A SQLSTATE identifies a violation type, not the violated constraint.
+            names = constraint_names(text, normalized)
+            if names:
+                evidence.append(names)
+        scope = _digest(evidence)
         return cls(scope, fault.label.split(), "semantic", literal.seed)
 
     @property

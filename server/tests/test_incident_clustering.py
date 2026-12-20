@@ -209,6 +209,22 @@ def test_natural_language_template_does_not_invent_a_machine_code(store):
     assert "ENOSPC" not in row["root_cause"]
 
 
+@pytest.mark.parametrize("code,suffix", [("23505", "key"), ("23503", "fkey")])
+def test_same_sqlstate_preserves_violated_constraint(store, code, suffix):
+    first = add(store, 1, f'SQLSTATE {code}: constraint "orders_region_{suffix}"')["incident"]
+    other = add(store, 2, f'SQLSTATE {code}: constraint "orders_carrier_{suffix}"')["incident"]
+    again = add(store, 3, f"写入失败 {code} on orders_region_{suffix}")["incident"]
+    assert first["id"] == again["id"] != other["id"]
+    assert "orders_region" not in first["template"]
+
+
+def test_constraint_name_isolated_from_rejected_value(store):
+    first = add(store, 1, 'SQLSTATE 23505 constraint "uq_login" value "one"')["incident"]
+    again = add(store, 2, 'SQLSTATE 23505 constraint "uq_login" value "another_key"')["incident"]
+    other = add(store, 3, 'SQLSTATE 23505 constraint "uq_handle" value "one"')["incident"]
+    assert first["id"] == again["id"] != other["id"]
+
+
 def test_late_correction_replaces_assignment_and_expires_empty_incident(store, clock):
     old = add(store, "x")["incident"]
     report, spans = sample("x", "search() failed: HTTP 500")

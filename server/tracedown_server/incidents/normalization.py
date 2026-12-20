@@ -99,8 +99,11 @@ _REFERENCE = re.compile(
 _SMTP = r"(?P<smtp>[45][0-9]{2}\s+[45]\.[0-7]\.[0-9]{1,3})(?![\d.])"
 _STATUS_PARENS = r"(?P<status_parens>(?<=[（(])[45][0-9]{2}(?=[）)]))"
 _REJECTED = re.compile(r"(?i)(?:rejected|forbidden|unauthorized|denied|拒绝|未授权|禁止)\s*[（(]$")
-_CONSTRAINT = r"(?P<constraint>(?<=[\[【(（])2350[235](?=[\]】)）]))"
-_DATABASE = re.compile(r"(?i)\b(?:insert|update|table|column|sql|constraint|key|null)\b|写入|落库|入库|非空|为空|数据库|主键|外键|约束")
+_CONSTRAINT = r"(?P<constraint>(?<=[\[【(（])2350[235](?=[\]】)）])|2350[235](?=\s+(?:on\s+)?\w+_(?:fkey|pkey|key)\b))"
+_DATABASE = re.compile(
+    r"(?i)\b(?:insert|update|table|column|sql|constraint|key|null)\b|_(?:fkey|pkey|key)\b|"
+    r"写入|落库|入库|非空|为空|数据库|主键|外键|约束"
+)
 _SIGNAL = re.compile(
     rf"{_LEFT}(?:{_HTTP_FIELD}|{_SQLSTATE_FIELD}|{_ERRNO_FIELD}|{_CODE_FIELD}|{_ERROR_FIELD}|{_SMTP}|{_RESPONSE}|"
     rf"{_STATUS_PARENS}|{_CONSTRAINT}|"
@@ -158,7 +161,7 @@ def _identifier(match: re.Match[str]) -> tuple[str, str] | None:
     if kind == "status_parens" and not _after(_REJECTED, match):
         return None
     if kind == "constraint":
-        context = match.string[max(0, match.start()-64):match.end()+64]
+        context = match.string[max(0, match.start() - 64):match.end() + 64]
         if _after(_REFERENCE, match) or not _DATABASE.search(context):
             return None
     if kind in ("http", "response", "returned", "status_parens"):
