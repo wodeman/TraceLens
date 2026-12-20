@@ -107,6 +107,18 @@ class _Replay:
 
 
 @dataclass
+class _Regression:
+    # Lives for the entire callback and check, including time outside tdn.run.
+    replay: _Replay
+    version: str
+    fixture: str
+    release_id: Optional[str] = None
+    suite_id: Optional[str] = None
+    root: Optional[Span] = None
+    blocked: bool = False
+
+
+@dataclass
 class _RunState:
     trace_id: str
     spans: List[Span] = field(default_factory=list)
@@ -123,6 +135,15 @@ class _RunState:
         todo = [sp for sp in spans if sp.span_id not in self.exported]
         if not todo:
             return
+        # Regression failures can include arbitrary exception text. Scrub it
+        # before even a streaming exporter gets the span.
+        attempt = _regression.get()
+        if attempt and self.replay is attempt.replay:
+            for sp in todo:
+                if sp.status_code == "ERROR":
+                    sp.status_message = "run_error" if sp.parent_span_id is None else "step_error"
+                    sp.attributes.pop("tdn.error.message", None)
+                    sp.attributes.pop("tdn.error.type", None)
         blobs = {d: c for d, c in self.blobs.items() if d not in self.exported_blobs}
         _config.exporter.export([sp.to_dict() for sp in todo], blobs)
         self.exported.update(sp.span_id for sp in todo)
@@ -137,6 +158,7 @@ class _RunState:
 _run: contextvars.ContextVar[Optional[_RunState]] = contextvars.ContextVar("tdn_run", default=None)
 _span: contextvars.ContextVar[Optional[Span]] = contextvars.ContextVar("tdn_span", default=None)
 _pending_replay: contextvars.ContextVar[Optional[_Replay]] = contextvars.ContextVar("tdn_pending_replay", default=None)
+_regression: contextvars.ContextVar[Optional[_Regression]] = contextvars.ContextVar("tdn_regression", default=None)
 
 
 def current_trace_id() -> Optional[str]:
@@ -242,7 +264,8 @@ class RunHandle:
 @contextlib.contextmanager
 def run(name: str, input: Any = None, **attrs: Any) -> Iterator[RunHandle]:
     """One end-to-end agent run = one trace."""
-    replay = _pending_replay.get()
+    attempt = _regression.get()
+    replay = attempt.replay if attempt else _pending_replay.get()
     state = _RunState(trace_id=new_trace_id(), replay=replay)
     token = _run.set(state)
     span_token = _span.set(None)
@@ -256,6 +279,11 @@ def run(name: str, input: Any = None, **attrs: Any) -> Iterator[RunHandle]:
         replay.runs.append(state.trace_id)
         if replay.overrides.get("suggestion"):
             root.set("tdn.replay.suggestion", replay.overrides["suggestion"])
+    if attempt:
+        attempt.root = root
+        root.set("tdn.regression.version", attempt.version).set("tdn.regression.fixture", attempt.fixture)
+        if attempt.release_id and attempt.suite_id:
+            root.set("tdn.regression.release_id", attempt.release_id).set("tdn.regression.suite_id", attempt.suite_id)
     if input is not None:
         root.input_digest = _put_blob(state, input)
     state.spans.append(root)
@@ -507,7 +535,9 @@ def tool_call(name: str, args: Dict[str, Any], fn: Callable[..., Any],
             if raise_on_error:
                 raise ToolError(msg)
             return None
-        rp = state.replay if state else None
+        # A nested replay or a call before/after the run must not enable live tools.
+        attempt = _regression.get()
+        rp = attempt.replay if attempt else (state.replay if state else None)
         if rp is not None and rp.overrides:
             stubs = rp.overrides.get("tools") or {}
             allowed = rp.overrides.get("live_tools", True)
@@ -517,6 +547,8 @@ def tool_call(name: str, args: Dict[str, Any], fn: Callable[..., Any],
                     span.set("tdn.replay.source", "stub")
             elif allowed is not True and name not in (allowed or ()):
                 # A replay that only checks a fix must not book, refund or send for real.
+                if attempt:
+                    attempt.blocked = True
                 if span is not None:
                     span.error(f"blocked: {name} would run for real during a replay")
                 raise SideEffectBlocked(name)

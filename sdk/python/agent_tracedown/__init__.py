@@ -1,6 +1,8 @@
 """Tracedown: the flight recorder for AI agents."""
 from . import plugins, redaction
 from .fixes import confirm_cause, try_fixes
+from .gate import check_release
+from .regression import run_case
 from .exporters import ConsoleExporter, FanoutExporter, HttpExporter, MemoryExporter, OtlpHttpExporter, to_otlp_json
 from .tracer import (
     SDK_VERSION as __version__,
@@ -29,6 +31,6 @@ from .tracer import (
 __all__ = [
     "init", "run", "agent", "llm_call", "tool_call", "retrieval", "memory_read", "memory_write",
     "decision", "handoff", "declare_tools", "OtlpHttpExporter", "FanoutExporter", "replay", "fetch_bundle", "current_trace_id", "validate_args",
-    "MemoryExporter", "ConsoleExporter", "HttpExporter", "to_otlp_json",
+    "MemoryExporter", "ConsoleExporter", "HttpExporter", "to_otlp_json", "run_case", "check_release",
     "ManualTrace", "ReplayDivergence", "SideEffectBlocked", "confirm_cause", "try_fixes", "ToolError", "traced_run", "plugins", "__version__",
 ]

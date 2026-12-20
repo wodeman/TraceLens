@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, AlertTriangle, BarChart3, FileUp, GitCompare, ListTree, Network, Radio, Menu, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, FileUp, GitCompare, ListTree, Network, Radio, Menu, X, ListChecks } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { useReadOnly, useServerInfo } from "@/lib/read-only";
@@ -12,6 +12,7 @@ const items = [
   { href: "/runs", label: "Runs", icon: ListTree },
   { href: "/network", label: "Agent network", icon: Network },
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
+  { href: "/releases", label: "Release checks", icon: ListChecks },
   { href: "/drift", label: "Drift", icon: Activity },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/live", label: "Live", icon: Radio },

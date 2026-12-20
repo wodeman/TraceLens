@@ -13,8 +13,9 @@ OUTPUT = ROOT / "web" / "lib" / "api-types.generated.ts"
 sys.path.insert(0, str(ROOT / "server"))
 
 from tracedown_server.api.schemas import ReplayPlan, Report, RunDetail, RunList  # noqa: E402
+from tracedown_server.regression import RegressionSuite, ReleaseHistory, ReleaseReport  # noqa: E402
 
-RESPONSE_MODELS = (RunList, RunDetail, Report, ReplayPlan)
+RESPONSE_MODELS = (RunList, RunDetail, Report, ReplayPlan, RegressionSuite, ReleaseHistory, ReleaseReport)
 SCALARS = {"boolean": "boolean", "integer": "number", "number": "number",
            "string": "string", "null": "null"}
 

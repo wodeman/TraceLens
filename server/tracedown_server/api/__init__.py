@@ -32,7 +32,7 @@ from ..incidents import hooks
 from ..pipeline import Pipeline
 from ..storage import SQLiteStore
 from . import analytics as analytics_routes
-from . import enterprise, incidents, ingest, runs
+from . import enterprise, incidents, ingest, regression, runs
 from .deps import actor
 from .ingest import IMPORT_LIMIT as IMPORT_LIMIT, IMPORT_MAX_RUNS as IMPORT_MAX_RUNS
 from .schemas import (
@@ -242,6 +242,7 @@ def create_app(store: Optional[SQLiteStore] = None, api_keys: Optional[List[str]
     app.include_router(ingest.import_router(store, pipeline, rate_limit))
     app.include_router(analytics_routes.router(store, cached))
     app.include_router(incidents.router(store, notifier))
+    app.include_router(regression.router(store))
     app.include_router(enterprise.router(store, directory, audit, policies, oidc))
     if web_available():
         @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)

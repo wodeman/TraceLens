@@ -6,7 +6,7 @@ Roles (per project; ``*`` = every project):
 |------------|--------------------------------------------------------------------------|
 | ingest     | send spans and blobs (for SDK keys in production agents)                 |
 | viewer     | read runs, payloads, findings, incidents, drift, metrics                 |
-| developer  | viewer + run analysis, plan replays, change incident status              |
+| developer  | viewer + run analysis, plan replays, change incident status, submit regression checks |
 | admin      | developer + manage hooks, PII policy, API keys and project members      |
 
 Org owners can do everything, including managing users and reading the audit log.
@@ -62,8 +62,8 @@ READ = {"runs:read", "payloads:read", "incidents:read", "drift:read", "metrics:r
 ROLES: Dict[str, set] = {
     "ingest": {"ingest"},
     "viewer": READ,
-    "developer": READ | {"analysis:run", "replay:plan", "incidents:write"},
-    "admin": READ | {"analysis:run", "replay:plan", "incidents:write", "hooks:manage", "policies:manage",
+    "developer": READ | {"analysis:run", "replay:plan", "incidents:write", "regression:write"},
+    "admin": READ | {"analysis:run", "replay:plan", "incidents:write", "regression:write", "hooks:manage", "policies:manage",
                      "keys:manage", "members:manage", "ingest"},
 }
 ORG_ONLY = {"users:manage", "audit:read"}

@@ -53,12 +53,14 @@ nav:
   - Integrations: integrations.md
   - Ask your coding assistant (MCP): mcp.md
   - How Tracedown decides: HOW-IT-DECIDES.md
+  - Agent release checks: regression.md
   - Benchmarks: benchmarks.md
   - Tutorials:
       - Langfuse in 5 minutes: tutorials/langfuse.md
   - Running Tracedown:
       - Deployment: DEPLOYMENT.md
       - Configuration: CONFIGURATION.md
+      - Judge resilience: judge-resilience.md
   - Reference:
       - Design: DESIGN.md
       - OpenTelemetry GenAI proposal: standards/otel-genai-proposal.md
