@@ -15,6 +15,22 @@ namespaced business code, a recognized timeout or codec exception, or a
 supported HTTP status with matching cause words can bridge different
 phrasings. A successful HTTP response can still carry a business error.
 
+For named tool failures, an additional offline pass recognizes English
+and Chinese descriptions of the same cause. For example, `读取超时` and
+`ReadTimeout` identify a timeout while waiting for data. A timeout while
+establishing the connection gets a separate key. The rules look for the
+affected object or phase together with a failure condition. Recognized
+equivalents such as a duplicate-key violation and SQLSTATE 23505 share a
+label. A generic transport status alone cannot override a different
+business code. The detector does not send logs to a translation service.
+
+This pass uses an exact match within the project, agent, category and tool.
+The key includes the cause, remaining identifiers and protected operations.
+It runs on masked messages of up to 2,048 characters. When several recognized
+causes coexist, only a repeat of the same masked message matches. Unknown
+descriptions fall back to the existing identifier and template rules.
+Wording outside the supported vocabulary can still split incidents.
+
 The server checks for an exact signature first. For other messages it uses
 a fixed-depth Drain index stored in SQLite or PostgreSQL. It selects the
 token count and leading-token branch within the evidence group and checks
@@ -30,6 +46,12 @@ can move a trace to a different incident. Removing the last run resolves
 the empty incident. A legacy signature can be reused when its original
 example also matches the new evidence and template. Previously mixed
 historical groups are not split automatically.
+
+When an exact old signature is seen again and the original example agrees,
+the server can attach the new bilingual key to that incident's template.
+The public incident ID, signature and timeline stay intact. There is no
+background reclassification. If an unfamiliar translation arrives first, it
+can start a separate incident before the original wording recurs.
 
 These rules can separate translations without a shared error identifier
 or group different failures that reuse the same code. Review examples in

@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .normalization import classify
+from .semantics import identify
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incident_templates (
@@ -111,26 +112,44 @@ class Message:
     scope: str
     tokens: list[str]
     branch: str
+    # Only used to adopt an existing v2 row. Different translations may
+    # have different old signatures while describing the same failure.
+    previous_seed: str | None = field(default=None, compare=False)
 
     @classmethod
     def build(cls, project, sig):
         text = sig["title"]
         normalized, signals = classify(text)
         reasons = _REASON.findall(normalized)
+        operations = [op.lower() for op in _OPERATION.findall(text)]
+        boundary = [project, sig["category"], sig["agent"], sig["target"]]
+        fault = None
         if sig["category"] == "tool_failure" and sig["target"] and sig["agent"]:
             # A successful transport can still carry a business error.
             faults = tuple(s for s in signals if not s.startswith("http:2"))
             template = _tool_template(faults, normalized)
+            if not template or template.endswith("Timeout") or template.startswith("code="):
+                fault = identify(normalized, faults)
+                if fault is None:
+                    # Conflicting evidence must not collapse to a bare code.
+                    template = None
+                elif fault.label == template:
+                    # The existing exact key already covers this case.
+                    fault = None
             if template:
                 normalized, signals = template, faults
         tokens = normalized.split()
         meaning = [m.group().lower() for m in _MEANING.finditer(normalized)]
-        operations = [op.lower() for op in _OPERATION.findall(text)]
-        scope = _digest([project, sig["category"], sig["agent"], sig["target"],
-                         signals, meaning, reasons, operations])
+        scope = _digest([*boundary, signals, meaning, reasons, operations])
         first = tokens[0] if tokens else ""
         branch = "*" if any(c.isdigit() for c in first) else _digest(first)
-        return cls(scope, tokens, branch)
+        literal = cls(scope, tokens, branch)
+        if not fault:
+            return literal
+        # A concept is an exact key. Never let wildcard generalization merge
+        # neighboring concepts such as two phases of a network timeout.
+        scope = _digest(["semantic", *boundary, fault.label, fault.identifiers, reasons, operations])
+        return cls(scope, fault.label.split(), "semantic", literal.seed)
 
     @property
     def seed(self):
@@ -138,8 +157,14 @@ class Message:
         return "v2:" + _digest([self.scope, self.tokens])
 
     def match(self, store, project, sig):
-        exact = store.query("SELECT id FROM incidents WHERE project IS ? AND signature=?",
-                            (project, self.seed))
+        if self.previous_seed:
+            # Use the template index so even adopted incidents retain their public signature.
+            exact = store.query("SELECT incident_id AS id FROM incident_templates "
+                                "WHERE scope=? AND token_count=? AND branch=? ORDER BY incident_id LIMIT 1",
+                                (self.scope, len(self.tokens), self.branch))
+        else:
+            exact = store.query("SELECT id FROM incidents WHERE project IS ? AND signature=?",
+                                (project, self.seed))
         if exact:
             return exact[0]["id"]
         # Adopt a legacy incident only if its original example also matches
@@ -147,11 +172,13 @@ class Message:
         legacy = " | ".join([sig["category"], str(sig["agent"]), str(sig["target"]),
                              legacy_title(sig["title"])])
         old = store.query("SELECT id, root_cause, category, agent, target FROM incidents "
-                          "WHERE project IS ? AND signature=?", (project, legacy))
-        if old and Message.build(project, dict(old[0], title=old[0]["root_cause"])) == self:
-            self.remember(store, old[0]["id"])
-            return old[0]["id"]
-        if not 4 <= len(self.tokens) <= MAX_TOKENS:
+                          "WHERE project IS ? AND signature IN (?,?) ORDER BY id",
+                          (project, legacy, self.previous_seed or legacy))
+        for row in old:
+            if Message.build(project, dict(row, title=row["root_cause"])) == self:
+                self.remember(store, row["id"])
+                return row["id"]
+        if self.previous_seed or not 4 <= len(self.tokens) <= MAX_TOKENS:
             return None
         rows = store.query(
             "SELECT incident_id, tokens FROM incident_templates "
@@ -174,7 +201,9 @@ class Message:
 
     def remember(self, store, iid):
         store.execute("INSERT INTO incident_templates(incident_id, scope, token_count, branch, tokens) "
-                      "VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
+                      "VALUES (?,?,?,?,?) ON CONFLICT(incident_id) DO UPDATE SET "
+                      "scope=excluded.scope, token_count=excluded.token_count, "
+                      "branch=excluded.branch, tokens=excluded.tokens WHERE excluded.branch='semantic'",
                       (iid, self.scope, len(self.tokens), self.branch, json.dumps(self.tokens)))
 
 

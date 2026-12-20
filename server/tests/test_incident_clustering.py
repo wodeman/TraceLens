@@ -122,6 +122,84 @@ def test_ambiguous_or_conflicting_tool_errors_keep_their_context(store, one, two
     assert add(store, "a", one)["incident"]["id"] != add(store, "b", two)["incident"]["id"]
 
 
+@pytest.mark.parametrize("one,two", [
+    ("timed out during TCP handshake", "请求发出前建连超时"),
+    ("ReadTimeout while waiting for data", "已连接，等待响应超时"),
+    ("SQLSTATE 23505", "插入失败，主键重复"),
+    ("disk full, cannot persist job", "磁盘空间不足，写入中断"),
+    ("SSL certificate expired", "证书已过期"),
+    ("cannot import: file not found", "加载失败，找不到文件"),
+    ("HTTP 403 invalid signature", "签名不匹配，HTTP 403"),
+    ("HTTP 404: object missing", "HTTP 404，对象不存在"),
+    ("reason=PAYLOAD_TOO_LARGE", "文件体积超限"),
+    ("code=ERR_SYNC_45 retry failed", "远端报错 code=ERR_SYNC_45"),
+    ("HTTP 422 validation failed code=FORM-729", "表单提交失败，错误码 FORM-729，HTTP 422"),
+])
+def test_bilingual_match_is_order_independent_and_project_local(store, one, two):
+    for idx, (left, right) in enumerate(((one, two), (two, one))):
+        project = f"workspace{idx}"
+        a = add(store, f"a{idx}", left, project=project)["incident"]
+        b = add(store, f"b{idx}", right, project=project)["incident"]
+        assert a["id"] == b["id"] and b["run_count"] == 2
+        assert a["template"] == b["template"]
+    assert len(incidents.list_incidents(store)) == 2
+
+
+@pytest.mark.parametrize("first,second", [
+    ("HTTP 403: signature mismatch", "HTTP 403: token expired"),
+    ("HTTP 401: token expired", "HTTP 403: token expired"),
+    ("read file: permission denied", "write file: permission denied"),
+    ("token expired", "令牌未过期"),
+    ("ConnectTimeout", "读取超时"),
+    ("certificate expired", "token expired"),
+    ("duplicate key", "foreign key violation"),
+    ("payload too large", "图片像素超限"),
+    ("disk full", "disk full and certificate expired"),
+    ("code=E7341 disk full", "code=E7342 disk full"),
+    ("code=E7341 disk full", "code=E7341 token expired"),
+    ("code=SYNC-31 disk full", "code=SYNC-31 token expired"),
+    ("code=VALIDATION_ERROR name", "code=VALIDATION_ERROR age"),
+    ("read timeout", "read timeout and connect timeout"),
+    ("ReadTimeout: certificate expired", "ReadTimeout: token expired"),
+    ("code=INF-121 token expired and disk full", "code=INF-121 certificate expired and disk full"),
+    ("code=E7341 expected 'read'", "code=E7341 expected 'write'"),
+    ("request timeout", "task timed out"),
+])
+def test_bilingual_match_keeps_cause_direction_and_identifiers(store, first, second):
+    assert add(store, "a", first)["incident"]["id"] != add(store, "b", second)["incident"]["id"]
+
+
+def test_semantic_scope_requires_one_named_tool_and_agent(store):
+    for scope in ({"tool": None}, {"agent": None}, {"category": "wrong_tool"}):
+        assert add(store, "a", "连接超时", **scope)["incident"]["id"] != \
+            add(store, "b", "ConnectTimeout", **scope)["incident"]["id"]
+
+
+def test_semantic_adoption_keeps_public_id_and_signature(store, clock):
+    # Signature and existing template for this example at revision 6ffc6c8.
+    signature = "v2:6a8c904a461b21d67455094ed2b5c500c7278fd59a752c63d7a61ead9c5e3a80"
+    iid = store.execute("INSERT INTO incidents(project, signature, agent, category, target, title, root_cause, "
+                        "first_seen, last_seen, run_count) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        ("p", signature, "Bot", "tool_failure", "search", "Old timeout",
+                         "ReadTimeout waiting for data", clock.now, clock.now, 1))
+    store.execute("INSERT INTO incident_runs(incident_id, trace_id, at) VALUES (?,?,?)", (iid, "first", clock.now))
+    store.execute("INSERT INTO incident_templates(incident_id,scope,token_count,branch,tokens) VALUES (?,?,?,?,?)",
+                  (iid, "old-scope", 1, "old-branch", '["ReadTimeout"]'))
+    incidents.set_status(store, iid, "resolved")
+    clock.now += MIN
+    assert add(store, "second", "ReadTimeout waiting for data")["events"] == ["incident.regressed"]
+    row = add(store, "third", "连接已建立，读取超时")["incident"]
+    assert row["id"] == iid and row["signature"] == signature
+    assert row["regressions"] == 1 and row["run_count"] == 3
+    assert row["template"] == "read timeout"
+
+
+def test_natural_language_template_does_not_invent_a_machine_code(store):
+    row = add(store, "x", "disk full")["incident"]
+    assert row["template"] == "disk capacity"
+    assert "ENOSPC" not in row["root_cause"]
+
+
 def test_late_correction_replaces_assignment_and_expires_empty_incident(store, clock):
     old = add(store, "x")["incident"]
     report, spans = sample("x", "search() failed: HTTP 500")

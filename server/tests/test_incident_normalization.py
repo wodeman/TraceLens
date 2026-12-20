@@ -1,7 +1,7 @@
 """Regression tests for incident title masking and the Drain partition key."""
 import pytest
 
-from tracedown_server.incidents.normalization import normalize, semantic_key
+from tracedown_server.incidents.normalization import classify, normalize, semantic_key
 
 
 def test_legacy_placeholders():
@@ -26,6 +26,8 @@ def test_status_and_order_numbers_are_different_kinds_of_evidence():
     "HTTP/1.1 403 Forbidden", "HTTP status code: 403", "http.status_code=403",
     """{"statusCode":"403"}""", "status='403'", "'HTTP 403'", "403 Client Error: Forbidden",
     "服务返回HTTP状态码为403", "响应码：403", "状态码是“403”",
+    "HTTP 错误码：403", "HTTP返回【403】", "响应状态码＝403", "ERROR: STATUS_CODE=403",
+    "错误：HTTP403", "request: HTTP returned 403",
 ])
 def test_http_spellings(text):
     assert semantic_key(text) == ("http:403",)
@@ -41,10 +43,24 @@ def test_http_spellings(text):
     ("业务码='0012'", "0012"), ("SQLSTATE 23505", "23505"), ("SQLSTATE[42P01]", "42P01"),
     ("with reason EXPIRED", "EXPIRED"), ("错误码PAY_013", "PAY_013"), ("errno=28", "28"),
     ("'ERR_OUT_OF_STOCK'", "ERR_OUT_OF_STOCK"), ("failed: E1001", "E1001"),
+    ("业务错误码：【PAY_401】", "PAY_401"), ("err：－1207", "-1207"),
+    ("失败（ERR_NO_STOCK），请重试", "ERR_NO_STOCK"), ("失败E1234，稍后重试", "E1234"),
+    ("ERROR: SQLSTATE[42P06]", "42P06"), ("数据库sql_state：‘42p06’", "42P06"),
+    ('{"sqlState":"3D000"}', "3D000"), ("SQL State = 0A000", "0A000"),
+    ("ERROR: SQL_STATE[42P06]", "42P06"), ("“code”：“ORDER_NOT_FOUND”", "ORDER_NOT_FOUND"),
 ])
 def test_business_code_spellings(text, code):
     assert semantic_key(text) == (f"code:{code}",)
     assert code in normalize(text)
+
+
+def test_errno_is_preserved_in_prose_and_quoted_messages():
+    assert classify("写入失败ENOSPC，重试2次") == ("写入失败code=ENOSPC，重试<n>次", ("code:ENOSPC",))
+    assert classify('"read ECONNRESET from client"') == ("code=ECONNRESET", ("code:ECONNRESET",))
+    assert semantic_key("errno=econnreset，DNS EAI_AGAIN") == ("code:EAI_AGAIN", "code:ECONNRESET")
+    assert semantic_key("TimeoutError: ETIMEDOUT, errno=ETIMEDOUT") == (
+        "code:ETIMEDOUT", "exception:TimeoutError",
+    )
 
 
 @pytest.mark.parametrize("name", [
@@ -61,6 +77,7 @@ def test_key_is_independent_of_field_order_and_duplicates():
     other = "ValueError: HTTP 500 (error_code=biz_31), status=500"
     assert semantic_key(text) == semantic_key(other) == ("code:BIZ_31", "exception:ValueError", "http:500")
     assert semantic_key("HTTPError: 403 Forbidden") == ("exception:HTTPError", "http:403")
+    assert semantic_key("HTTPError：403") == ("exception:HTTPError", "http:403")
     assert semantic_key("HTTP 429 then HTTP 503") == ("http:429", "http:503")
 
 
@@ -77,6 +94,12 @@ def test_mask_a_whole_reference_or_timestamp_regardless_of_format():
     "user_status=500", "order_code=1207", "status code 1234", "postal code '9410'",
     "verification code: 123456", "order #E1234", "code expired", "response time 500 ms",
     """{"order_id":"E1234","token":"ERR_PRIVATE","password":"HiddenError"}""",
+    "ERROR: POST /orders, EMPTY QUEUE", "SQLSTATE ERROR", "SQLSTATE=1234", "schema 42P06",
+    "请求ID：E1234，令牌=ERR_PRIVATE，密码：ENOSPC", "request: E1234 req_id=E1234 token=[ECONNRESET]",
+    "订单号【E1234】，版本E1234", "code=ORD-123456", "code=v2", "error: 500 ms",
+    "金额 1,234.50 元，查询返回 503 条记录，版本 4.2.9",
+    "错误：1,234.50 元", "HTTP 返回 500 条记录", "errno=ERROR",
+    "token=SQLSTATE[42P06] password=HTTP403 Authorization: Bearer ERR_PRIVATE",
 ])
 def test_do_not_promote_unrelated_values_to_identifiers(text):
     assert semantic_key(text) == ()
