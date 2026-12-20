@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 import sys
 import uuid
 from collections import Counter, defaultdict
@@ -18,6 +19,7 @@ SEEDS = (7, 31, 101, 509, 2025)
 CORPORA = {
     "dev": ("samples.json", "4b7e72008616054df91cd3c965ef8690e06b3154aafa24bd18313eb65ea2de22"),
     "holdout": ("holdout.json", "224f14e28aa4038ce7a650df022de80f0871d5f890a2360949ca78df13117fa5"),
+    "blind-v2": ("blind-v2.json", "43f63147aaa0b7a1f8eef0ead3f6e400edbc4d737cf515269caf755b7b0e6db4"),
 }
 
 
@@ -108,6 +110,24 @@ def average(rows):
     return {key: mean(row[key] for row in rows) for key in rows[0]}
 
 
+def bilingual_pairs(samples, assigned):
+    # The bilingual fixtures mix Chinese prose with English identifiers.
+    # Only compare titles on opposite sides of this language boundary.
+    chinese = {k for k, row in samples.items() if re.search(r"[\u4e00-\u9fff]", row["title"])}
+    english = samples.keys() - chinese
+    tp = fp = fn = 0
+    for a in chinese:
+        for b in english:
+            same = samples[a]["label"] == samples[b]["label"]
+            linked = assigned[a] == assigned[b]
+            tp += linked and same
+            fp += linked and not same
+            fn += same and not linked
+    return {"zh": len(chinese), "en": len(english), "tp": tp, "fp": fp, "fn": fn,
+            "precision": tp / (tp + fp or 1), "recall": tp / (tp + fn or 1),
+            "f1": 2 * tp / (2 * tp + fp + fn or 1)}
+
+
 def evaluate(samples, incidents, storage):
     slices = defaultdict(dict)
     for sid, row in samples.items():
@@ -123,11 +143,13 @@ def evaluate(samples, incidents, storage):
                 errors[kind][pair].append(seed)
         runs.append({
             "seed": seed, "overall": overall,
+            "bilingual": bilingual_pairs(samples, assigned),
             "by_slice": {name: measure(subset, assigned)[0] for name, subset in slices.items()},
             "order": list(assigned), "incident_ids": assigned,
         })
     return {
         "mean": average([run["overall"] for run in runs]),
+        "mean_bilingual": average([run["bilingual"] for run in runs]),
         "mean_by_slice": {
             name: average([run["by_slice"][name] for run in runs]) for name in slices
         },
@@ -152,6 +174,10 @@ def display(result):
     for run in result["runs"]:
         line(f"seed {run['seed']}", run["overall"])
     line("mean", result["mean"])
+    cross = result["mean_bilingual"]
+    if cross["zh"] and cross["en"]:
+        print(f"Only Chinese-English pairs: TP {cross['tp']:g}, FP {cross['fp']:g}, "
+              f"FN {cross['fn']:g}, F1 {cross['f1']:.2%}")
     print()
     for name, metrics in result["mean_by_slice"].items():
         line(name, metrics)

@@ -1,0 +1,302 @@
+[
+  {
+    "slice": "shipment-inserts",
+    "project": "parcel-loom",
+    "agent": "dispatch-sync",
+    "tool": "save_shipment",
+    "category": "tool_failure",
+    "basis": "A repeated tracking number conflicts with an existing shipment. A missing dispatch breaks the parent reference. A missing carrier leaves a required column null.",
+    "groups": {
+      "shipment_tracking_collision": [
+        "SQLSTATE 23505 on shipment import: Key (tracking_no)=(PL782715) already exists",
+        "insert into shipments failed (23505): duplicate key violates unique constraint \"shipments_tracking_no_key\"",
+        "写入 shipments 违反唯一约束 shipments_tracking_no_key，重复单号 PL782922",
+        "运单落库失败，跟踪号 PL782640 已存在 [SQLSTATE 23505]"
+      ],
+      "shipment_dispatch_absent": [
+        "23503 外键冲突，导入运单时找不到关联的派车单 86503",
+        "SQLSTATE 23503: insert on table \"shipments\" violates foreign key constraint \"shipments_dispatch_id_fkey\"",
+        "Cannot save shipment PL783108: Key (dispatch_id)=(86241) is not present in table \"dispatches\"",
+        "运单写入失败，dispatch_id=86170 在派车单表中不存在 (23503)"
+      ],
+      "shipment_carrier_unset": [
+        "保存运单失败 [23502] 承运商编号为空",
+        "写入 shipments 时违反非空约束，字段 carrier_id 未赋值",
+        "Shipment import rejected: carrier_id cannot be NULL, SQLSTATE 23502",
+        "null value in column \"carrier_id\" of relation \"shipments\" violates not-null constraint (23502)"
+      ]
+    }
+  },
+  {
+    "slice": "recording-excerpts",
+    "project": "lark-minutes",
+    "agent": "minutes-editor",
+    "tool": "transcribe_selection",
+    "category": "tool_failure",
+    "basis": "The recording may have no audio stream, contain only silence in the selection, or end before the selected interval begins.",
+    "groups": {
+      "recording_audio_missing": [
+        "Cannot extract sound from screen recording: no audio track found",
+        "会议录像只包含视频流，无法提取音频",
+        "Transcription skipped, source has video but no sound channel",
+        "转写失败，上传的录屏里没有音轨"
+      ],
+      "recording_silent_selection": [
+        "Transcription stopped: only silence detected in the selected clip",
+        "转写结果为空，选中片段的音轨没有声音",
+        "截取的这段录音全程静音，未生成文字",
+        "Audio level stayed at zero throughout the excerpt"
+      ],
+      "recording_selection_past_end": [
+        "会议录音只有 26 分钟，无法从第 30 分钟开始转写",
+        "Nothing to transcribe: selection begins past the end of the recording",
+        "截取失败，所选起点已超过录像总时长",
+        "Clip starts at 42:10 but the recording ends at 39:54"
+      ]
+    }
+  },
+  {
+    "slice": "counter-redemption",
+    "project": "mint-bento",
+    "agent": "counter-assistant",
+    "tool": "redeem_voucher",
+    "category": "tool_failure",
+    "basis": "The till checks the voucher's expiry date, its redemption history and the list of participating outlets separately.",
+    "groups": {
+      "voucher_past_end_date": [
+        "Till 6 declined voucher ending 0317: validity period has ended [VCH-210]",
+        "VCH-210 Meal voucher expired on 18 Mar",
+        "VCH-210 该券已过期，无法抵扣本次消费",
+        "餐券核销未通过，已超过最后使用日期（VCH-210）"
+      ],
+      "voucher_spent": [
+        "收银台返回 VCH-214，餐券已有核销记录，原小票号 MB-80512",
+        "Voucher already redeemed against receipt MB-80361 (VCH-214)",
+        "Cannot apply lunch credit twice: voucher marked as used [VCH-214]",
+        "VCH-214 核销失败，券尾号 5620 今天中午已用过"
+      ],
+      "voucher_outlet_excluded": [
+        "本店不在该餐券的适用门店范围内 [VCH-311]",
+        "核销返回 VCH-311，北湾店不参与本次餐券活动",
+        "Voucher declined at till 2 (VCH-311): offer unavailable at this branch",
+        "VCH-311: Harbor Walk is not a participating outlet for this offer"
+      ]
+    }
+  },
+  {
+    "slice": "meeting-room-reservations",
+    "project": "elm-offices",
+    "agent": "booking-assistant",
+    "tool": "reserve_slot",
+    "category": "tool_failure",
+    "basis": "An existing reservation occupies the room, facilities staff have closed it for maintenance, or the date falls beyond the booking window.",
+    "groups": {
+      "room_slot_taken": [
+        "Booking failed: that time slot has already been taken",
+        "预约失败，所选时段已被占用",
+        "Another meeting is booked in Willow Room from 10:30 to 11:00",
+        "松涛厅预订冲突，和周五的评审会重叠了半小时"
+      ],
+      "room_maintenance_closure": [
+        "Room unavailable during projector maintenance",
+        "预约未成功，会议室在所选时间内封闭施工",
+        "青竹间设备检修中，暂停接受预订",
+        "Facilities has blocked this room for repairs through Thursday"
+      ],
+      "room_too_far_ahead": [
+        "下月的会议室还没开放预约，最晚只能订到本月二十八日",
+        "Selected date is beyond the advance booking window for this room",
+        "预约日期超出范围，会议室仅开放未来十四天的预订",
+        "Booking declined: rooms can only be reserved two weeks ahead"
+      ]
+    }
+  },
+  {
+    "slice": "scratch-writes",
+    "project": "cinder-map",
+    "agent": "tile-builder",
+    "tool": "write_tile_cache",
+    "category": "tool_failure",
+    "basis": "A full scratch volume affects writes across the mount. The other writes hit the space allowance for the rendering account.",
+    "groups": {
+      "tiles_volume_full": [
+        "Cannot flush tile batch 780: scratch device out of space [Errno 28]",
+        "write /scratch/tiles/14/9210/6112.part: ENOSPC, no space left on device",
+        "ENOSPC 保存地图分块时磁盘已满，路径 /scratch/tiles/15/18422",
+        "写入瓦片缓存失败，暂存卷可用空间为零 (ENOSPC)"
+      ],
+      "tiles_account_quota": [
+        "EDQUOT 账户 mapworker 的存储用量已达上限，无法写入缓存文件",
+        "EDQUOT writing /scratch/tiles/13/4623/3067.part: disk quota exceeded",
+        "Tile batch 804 failed on flush: disk quota exceeded for mapworker [Errno 122]",
+        "瓦片缓存落盘失败，渲染用户已用完磁盘配额（EDQUOT）"
+      ]
+    }
+  },
+  {
+    "slice": "print-delivery",
+    "project": "fable-press",
+    "agent": "prepress-runner",
+    "tool": "upload_proof",
+    "category": "tool_failure",
+    "basis": "Some proofs are addressed to a folder that does not exist on the print server. Others reach an existing folder that only allows reading.",
+    "groups": {
+      "proof_folder_missing": [
+        "发送校样时找不到印厂的收件目录",
+        "上传内页样张失败，远端没有本期的交付文件夹",
+        "Cannot enter the cover proofs folder, remote directory does not exist",
+        "Proof upload stopped: destination folder not found on print server"
+      ],
+      "proof_folder_readonly": [
+        "Proof upload stopped: destination folder is read-only",
+        "印厂收件目录为只读，校样传输失败",
+        "Cannot save cover proof, remote folder opened for reading only",
+        "上传样张失败，目标文件夹只允许读取"
+      ]
+    }
+  },
+  {
+    "slice": "artwork-fetch",
+    "project": "plum-gallery",
+    "agent": "proof-maker",
+    "tool": "fetch_original",
+    "category": "tool_failure",
+    "basis": "Both downloads return HTTP 403. The temporary link has a time limit, while direct reads depend on the worker's access to the collection.",
+    "groups": {
+      "artwork_link_expired": [
+        "GET original/1458.tif returned 403: signed URL has expired",
+        "读取 1631.tif 被拒绝（403），下载地址已于 14:20 失效",
+        "下载原稿失败，临时链接已过有效期，服务器返回 HTTP 403",
+        "HTTP 403 fetching artwork: request arrived after the link expiry time"
+      ],
+      "artwork_reader_denied": [
+        "读取 1735.tif 被拒绝（403），打样账号未获该相册的查看权限",
+        "HTTP 403 fetching artwork: collection permissions deny access to proof-maker",
+        "下载原稿失败，当前服务账号无权读取此图库（HTTP 403）",
+        "GET original/1522.tif returned 403: proof worker lacks read access to collection"
+      ]
+    }
+  },
+  {
+    "slice": "billing-addresses",
+    "project": "copper-kite",
+    "agent": "checkout-helper",
+    "tool": "validate_billing_address",
+    "category": "tool_failure",
+    "basis": "A malformed postal code fails the country's format check. A well-formed code can still point to a different city from the one on the bill.",
+    "groups": {
+      "billing_postcode_format": [
+        "Postal code contains letters where the billing form expects digits",
+        "Billing address rejected: postal code must be six digits",
+        "开票信息保存失败，邮政编码格式有误，应填写六位数字",
+        "账单地址未通过校验，邮编只填了五位"
+      ],
+      "billing_postcode_city": [
+        "开票信息保存失败，所选城市不在该邮编的投递范围内",
+        "Billing address rejected: postal code belongs to a different city",
+        "Could not verify billing details, postcode 418672 maps to Pinewick instead of Greyhaven",
+        "账单地址校验失败，邮编与所填城市不匹配"
+      ]
+    }
+  },
+  {
+    "slice": "statement-mail",
+    "project": "amber-ledger",
+    "agent": "statement-runner",
+    "tool": "send_statement",
+    "category": "tool_failure",
+    "basis": "The receiving server can reject an unknown recipient, refuse delivery to a full mailbox or defer the first delivery attempt under greylisting.",
+    "groups": {
+      "statement_recipient_unknown": [
+        "对账单退信，收件服务器返回 550 5.1.1，查无此用户",
+        "550 5.1.1 邮件投递失败，收件地址在目标域不存在",
+        "Delivery failed for accounts@dovemill.example (550 5.1.1): no such mailbox",
+        "RCPT TO <bills@fenpost.example> rejected: 550 5.1.1 User unknown"
+      ],
+      "statement_mailbox_full": [
+        "Statement bounced: 552 5.2.2 Mailbox full",
+        "收件人邮箱容量已满，对账单未送达（552 5.2.2）",
+        "Remote host replied 552 5.2.2: recipient over storage quota",
+        "投递至 pay@willowink.example 失败，552 5.2.2 用户邮箱空间不足"
+      ],
+      "statement_greylisted": [
+        "451 4.7.1 Greylisted, try again in 300 seconds",
+        "远端邮件网关返回 451 4.7.1，新发件地址组合进入灰名单",
+        "对账单投递暂缓，收件方启用灰名单，稍后重试 [451 4.7.1]",
+        "First delivery attempt deferred by host mx.reedline.example: 451 4.7.1 greylist policy"
+      ]
+    }
+  },
+  {
+    "slice": "receipt-matching",
+    "project": "juniper-accounts",
+    "agent": "cashbook-clerk",
+    "tool": "apply_receipt",
+    "category": "tool_failure",
+    "basis": "A reused payment reference leaves several invoices to choose from. With a single match, settlement can still fail because the receipt is short or the currencies differ.",
+    "groups": {
+      "receipt_reference_ambiguous": [
+        "来款匹配失败，同一个付款参考号对应多笔应收款",
+        "More than one invoice found for transfer reference Autumn Renewal",
+        "自动核销中止，汇款附言里的参考号匹配到三张未结发票",
+        "Cannot apply bank receipt: two open invoices share the payment reference"
+      ],
+      "receipt_amount_short": [
+        "Receipt covers only part of the outstanding invoice total",
+        "Invoice cannot be closed: payment received is 18.50 below the balance due",
+        "自动结清失败，应收 820 元，银行实收 800 元",
+        "到账金额不足，整单核销还差 36 元"
+      ],
+      "receipt_currency_mismatch": [
+        "美元来款无法直接冲抵这笔日元应收款",
+        "Cannot apply sterling payment to an invoice issued in euros",
+        "Receipt and invoice are in different currencies, automatic settlement skipped",
+        "核销失败，银行入账币种与发票币种不一致"
+      ]
+    }
+  },
+  {
+    "slice": "route-lookup",
+    "project": "wren-transit",
+    "agent": "journey-planner",
+    "tool": "get_travel_time",
+    "category": "tool_failure",
+    "basis": "One call fails while resolving the route service hostname. The other connects but runs out of time waiting for the response body.",
+    "groups": {
+      "route_host_unresolved": [
+        "查询预计耗时失败，无法解析主机 eta.wren.example（UnknownHostException）",
+        "请求路线服务时抛出 java.net.UnknownHostException，域名解析失败",
+        "Route lookup failed with UnknownHostException: no address associated with eta.wren.example",
+        "java.net.UnknownHostException: eta.wren.example: Name or service not known"
+      ],
+      "route_read_timeout": [
+        "java.net.SocketTimeoutException: Read timed out while loading travel times",
+        "查询路线失败，读取响应体超过 8 秒（SocketTimeoutException）",
+        "ETA response stalled after 1024 bytes: SocketTimeoutException on read",
+        "路线服务已返回响应头，读取剩余数据超时 java.net.SocketTimeoutException"
+      ]
+    }
+  },
+  {
+    "slice": "collection-appointments",
+    "project": "orchid-pickup",
+    "agent": "booking-assistant",
+    "tool": "reserve_slot",
+    "category": "tool_failure",
+    "basis": "A competing booking claims the courier's slot. A separate cutoff prevents late requests for same-day collection even when a slot is free.",
+    "groups": {
+      "pickup_slot_taken": [
+        "Booking failed: that time slot has already been taken",
+        "上门取件预约冲突，快递员这个时间已经接了别的订单",
+        "预约失败，所选时段已被占用",
+        "Another pickup was booked into the courier's afternoon slot"
+      ],
+      "pickup_after_cutoff": [
+        "预约未成功，本站点中午十二点后停止受理当天的取件单",
+        "Same-day pickup requests closed at noon",
+        "已过当日取件的下单截止时间，无法预约今天上门",
+        "Pickup booking declined: today's collection cutoff has passed"
+      ]
+    }
+  }
+]

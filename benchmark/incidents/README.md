@@ -11,12 +11,13 @@ git archive --format=tar --output="$dir/base.tar" c4e2ef4 -- server/tracedown_se
 tar -xf "$dir/base.tar" -C $dir
 python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split dev --json "$dir/dev.json"
 python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split holdout --json "$dir/holdout.json"
+python -I -B -X utf8 benchmark/incidents/score.py --root $dir --split blind-v2 --json "$dir/blind-v2.json"
 ```
 
 Point `--root` at another directory containing `server/tracedown_server` for
 the next run. It defaults to the repository containing the scorer. Omit
 `--json` for console output only. Use distinct output paths for each revision.
-Python 3.12 CI archives both scores alongside the revision and JUnit report.
+Python 3.12 CI archives all three scores alongside the revision and JUnit report.
 There is no incident F1 release threshold.
 
 ## Frozen labels
@@ -31,6 +32,12 @@ traces. The scorer checks a SHA-256 digest of the fixture with LF line endings.
 The first blind evaluation used revision `6449ee6`. Error analysis informed
 the rules in `d39d6f1`, so subsequent runs on this split measure regression
 against known cases. Use fresh, unseen labels to estimate generalization.
+
+The second bilingual set (`--split blind-v2`) has 120 independently written
+synthetic titles in 12 scenarios. Each of the 30 causes has two English and
+two Chinese variants. That gives 180 same-cause pairs, of which 120 cross
+languages. The fixture hash was fixed before evaluating the bilingual rules.
+Subsequent changes informed by the fixture should treat it as a regression set.
 
 The same fault can recur with different IDs, times, quoted inputs or temporary
 tokens. Distinct response codes, exception classes and opposite outcomes
@@ -49,6 +56,12 @@ Precision, recall and F1 count unordered trace pairs. FP counts pairs wrongly
 joined and FN counts pairs wrongly separated. A zero denominator scores zero.
 The mean averages the five runs. Each slice scores only its internal pairs.
 Overall scores also include cross-slice and cross-project errors.
+
+`mean_bilingual` scores only pairs containing one title with Chinese
+characters and one without. English tokens inside Chinese messages do
+not change this partition. The scorer never sends the language or cause
+labels to the grouping implementation. This extra breakdown leaves the
+original all-pairs scores intact.
 
 Pred/Gold compares incident and cause counts. Mixed counts incidents covering
 multiple causes, Split counts causes spread over multiple incidents, and Solo
