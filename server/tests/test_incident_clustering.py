@@ -97,6 +97,31 @@ def test_arbitrary_quoted_payload_is_not_an_operation(store):
     assert first["template"] == "expected <v> but got <v>"
 
 
+@pytest.mark.parametrize("one,two", [
+    ("HTTP 200 code=AUTH-317", "登录失败 [AUTH-317]"),
+    ("ReadTimeout: 2.3 seconds", "连接已建立，读取时出现 ReadTimeout"),
+    ("HTTP 401: refresh token expired", "POST /login 返回 401，令牌已过期"),
+])
+def test_specific_tool_faults_can_bridge_wording_but_never_tool_boundaries(store, one, two):
+    first = add(store, "a", one)["incident"]["id"]
+    assert add(store, "b", two)["incident"]["id"] == first
+    assert add(store, "c", two, tool="other")["incident"]["id"] != first
+
+
+@pytest.mark.parametrize("one,two", [
+    ("HTTP 401: token expired", "HTTP 401: token has not expired"),
+    ("HTTP 403: IP block", "HTTP 403: invalid signature"),
+    ("HTTP 409 code=AUTH-317", "HTTP 503 code=AUTH-317"),
+    ("ValueError: path", "ValueError: date"),
+    ("code=INV-17 above threshold", "code=INV-17 below threshold"),
+    ("read rejected with code=INV-17", "write rejected with code=INV-17"),
+    ("code=INV-17 expected 'debit'", "code=INV-17 expected 'credit'"),
+    ("request rejected because window opens at 10:00", "request rejected because window closed at 10:00"),
+])
+def test_ambiguous_or_conflicting_tool_errors_keep_their_context(store, one, two):
+    assert add(store, "a", one)["incident"]["id"] != add(store, "b", two)["incident"]["id"]
+
+
 def test_late_correction_replaces_assignment_and_expires_empty_incident(store, clock):
     old = add(store, "x")["incident"]
     report, spans = sample("x", "search() failed: HTTP 500")

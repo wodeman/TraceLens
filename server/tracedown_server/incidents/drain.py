@@ -37,6 +37,7 @@ _MEANING = re.compile(
     r"rejected|accepted|failed|succeeded|refused|timeout|cancelled|canceled|"
     r"read|write|create|update|delete|insert|remove|enable|disable|allow|deny|"
     r"above|below|over|under|high|low|higher|lower|before|after|greater|less|"
+    r"opens?|opening|closed?|closing|starts?|ends?|"
     r"increase|decrease|exceeded|insufficient|positive|negative)\b|"
     r"高于|低于|大于|小于|超过|不足|早于|晚于|允许|拒绝|禁止|启用|停用",
     re.IGNORECASE,
@@ -50,6 +51,37 @@ _OPERATION = re.compile(
     r"""true|false|enabled|disabled|increase|decrease|借|贷|允许|拒绝|开启|关闭)["'”]""",
     re.IGNORECASE,
 )
+
+# Only collapse wording when a named tool supplies a specific fault identifier.
+# A generic HTTP status or exception alone cannot identify a root cause.
+_HTTP_HINTS = {
+    "http:401": ("expired token", re.compile(r"token|令牌", re.I), re.compile(r"\bexpired\b|已过期", re.I)),
+    "http:403": ("insufficient scope", re.compile(
+        r"\b(?:insufficient[_ ]scope|missing (?:scope|permission))\b|缺少.{0,32}权限|未获授权", re.I)),
+    "http:429": ("rate limit", re.compile(
+        r"\b(?:too many requests|rate[- ]limit(?:ed)?|throttled|retry-after)\b|请求(?:限额|次数)|限流", re.I)),
+}
+_CONFLICT = re.compile(
+    r"\b(?:not|never|above|below|increase|decrease|enabled|disabled|allow|deny|credit|debit)\b|"
+    r"(?<![.\w])(?:read|write|create|delete|open|closed)\b|"
+    r"高于|低于|大于|小于|早于|晚于|允许|启用|停用|未过期|没有过期", re.I,
+)
+
+
+def _tool_template(signals, normalized):
+    """Prefer one unambiguous machine identifier over incidental message wording."""
+    if len(signals) != 1 or _CONFLICT.search(normalized):
+        return None
+    key = signals[0]
+    if re.fullmatch(r"code:[A-Z]{2,10}[-_][0-9]{2,6}", key):
+        return "code=" + key[5:]
+    if re.fullmatch(r"exception:(?:[A-Z][a-zA-Z]*(?:Decode|Encode)Error|(?:Read|Write|Connect|Pool)Timeout)", key):
+        return key.split(":", 1)[1]
+    if key in _HTTP_HINTS:
+        reason, *checks = _HTTP_HINTS[key]
+        if all(check.search(normalized) for check in checks):
+            return f"HTTP {key[5:]} {reason}"
+    return None
 
 
 def _digest(value) -> str:
@@ -84,11 +116,18 @@ class Message:
     def build(cls, project, sig):
         text = sig["title"]
         normalized, signals = classify(text)
+        reasons = _REASON.findall(normalized)
+        if sig["category"] == "tool_failure" and sig["target"] and sig["agent"]:
+            # A successful transport can still carry a business error.
+            faults = tuple(s for s in signals if not s.startswith("http:2"))
+            template = _tool_template(faults, normalized)
+            if template:
+                normalized, signals = template, faults
         tokens = normalized.split()
         meaning = [m.group().lower() for m in _MEANING.finditer(normalized)]
         operations = [op.lower() for op in _OPERATION.findall(text)]
         scope = _digest([project, sig["category"], sig["agent"], sig["target"],
-                         signals, meaning, _REASON.findall(normalized), operations])
+                         signals, meaning, reasons, operations])
         first = tokens[0] if tokens else ""
         branch = "*" if any(c.isdigit() for c in first) else _digest(first)
         return cls(scope, tokens, branch)

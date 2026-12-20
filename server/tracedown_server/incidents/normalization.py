@@ -44,6 +44,12 @@ _RESPONSE = (
     rf"(?=[1-5])(?P<response>{_REASONS}|[45][0-9]{{2}}(?= (?:Client|Server) Error\b)"
     rf"|(?<=HTTPError: )[1-5][0-9]{{2}}{_RIGHT})"
 )
+_HTTP_REQUEST = re.compile(
+    r"(?i)\b(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s+(?:/|https?://)\S+\s*"
+    r"(?:returned|responded with|返回)\s*$"
+)
+_AFTER_RETURN = r"(?i:(?<=返回 )|(?<=返回)|(?<=returned )|(?<=responded with ))"
+_RETURNED = rf"(?P<returned>{_AFTER_RETURN}[45][0-9]{{2}})"
 _CODE_FIELD = _field(
     "code", _CODE,
     # Numeric, symbolic, SQLSTATE and lower-case provider codes. Arbitrary
@@ -53,8 +59,12 @@ _CODE_FIELD = _field(
 )
 _EXCEPTION = r"(?P<exception>[A-Z][A-Za-z0-9_]{0,95}(?:Error|Exception|Timeout))"
 _BARE_CODE = r"(?P<bare>E[0-9]{3,8}|ERR(?:OR)?[_-](?!CODE\b)[A-Z0-9_][A-Z0-9_-]{0,39})"
+# Unlabelled namespaced codes need both a format and a failure context.
+_PREFIXED = rf"(?P<prefixed>(?:(?<=\[)(?=[A-Z_-]{{3,11}}[0-9]{{2,6}}\])|{_AFTER_RETURN})[A-Z]{{2,10}}[-_][0-9]{{2,6}})"
+_FAILURE = re.compile(r"(?i)(?:\b(?:error|failed|rejected|failure|returned)|失败|拒绝|错误|返回)\s*[:：]?\s*\[?$")
 _SIGNAL = re.compile(
-    rf"{_LEFT}(?:{_HTTP_FIELD}|{_CODE_FIELD}|{_RESPONSE}|(?:{_EXCEPTION}|{_BARE_CODE}){_RIGHT})"
+    rf"{_LEFT}(?:{_HTTP_FIELD}|{_CODE_FIELD}|{_RESPONSE}|"
+    rf"(?:{_EXCEPTION}|{_BARE_CODE}|{_RETURNED}|{_PREFIXED}){_RIGHT})"
 )
 
 # Alternatives inside the quoted strings are disjoint, including escaped quotes.
@@ -71,7 +81,7 @@ _TIME = (
 )
 _TOKEN = re.compile(
     rf"{_SIGNAL.pattern}|{_QUOTED}|{_LEFT}(?:{_ORDER}|"
-    rf"(?P<id>(?i:{_UUID}|[0-9a-f]{{8,}}|(?:ord|req)[-_][a-z0-9]+|ord[0-9]+))|"
+    rf"(?P<id>(?i:{_UUID}|[0-9a-f]{{8,}}|[a-z]{{2,8}}-\d{{6,8}}-\d{{3,}}|(?:ord|req)[-_][a-z0-9]+|ord[0-9]+))|"
     rf"(?P<number>{_TIME}|\d+(?:\.\d+)?))(?![A-Za-z0-9_])"
 )
 
@@ -87,7 +97,12 @@ def _identifier(match: re.Match[str]) -> tuple[str, str] | None:
     value = match[kind].strip("\"'“”[]")
     if kind in ("bare", "exception", "response") and _after(_PRIVATE, match):
         return None
-    if kind in ("http", "response"):
+    if kind == "returned" and not _after(_HTTP_REQUEST, match):
+        return None
+    if kind == "prefixed" and (not _after(_FAILURE, match) or
+                               re.match(r"(?:ORD|ORDER|REQ|ID|SO|PK|SK|API|TOKEN)[-_]", value)):
+        return None
+    if kind in ("http", "response", "returned"):
         return f"HTTP {value}", f"http:{value}"
     if kind == "exception":
         return value, f"exception:{value}"
@@ -131,6 +146,9 @@ def classify(text: str) -> tuple[str, tuple[str, ...]]:
             else:
                 signals = (match,)
             identifiers = [item for m in signals if (item := _identifier(m))]
+            if not identifiers and kind == "returned":
+                parts.append("<n>")
+                continue
             if not identifiers and kind == "code":
                 parts.append(text[match.start():match.start("code")])
             parts.append(" ".join(display for display, _ in identifiers) or "<v>")

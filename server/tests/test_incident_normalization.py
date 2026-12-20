@@ -101,3 +101,13 @@ def test_json_embedded_in_a_quoted_message_keeps_only_the_error_code():
 def test_unclosed_quotes_and_long_nonmatching_fields_do_not_hide_a_later_status():
     text = 'code' + ' ' * 20_000 + '!' + '“' * 10_000 + ' HTTP 429'
     assert semantic_key(text) == ("http:429",)
+
+
+def test_status_needs_http_context_and_namespaced_code_needs_failure_context():
+    assert semantic_key("PUT /cache/13 返回503，稍后重试") == ("http:503",)
+    assert semantic_key("POST /login responded with 401") == ("http:401",)
+    assert semantic_key("查询返回 401 条记录") == ()
+    assert semantic_key("lookup returned 403 rows") == ()
+    assert semantic_key("rejected [INV-1207]") == semantic_key("返回 INV-1207") == ("code:INV-1207",)
+    assert semantic_key("order [INV-1207] failed") == semantic_key("failed [ORD-1207]") == ()
+    assert normalize("REF-20251023-8080 rejected") == "<id> rejected"
