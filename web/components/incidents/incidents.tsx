@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRouteId } from "@/lib/route";
 import { useReadOnly } from "@/lib/read-only";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, useApi } from "@/lib/api";
@@ -18,15 +18,39 @@ import { Empty, ErrorState, Loading } from "@/components/ui/states";
 
 const statusTone = (s: string): Tone => (s === "resolved" ? "ok" : s === "acknowledged" ? "accent" : "warn");
 
+function useWindowRefresh(reload: () => void) {
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) reload(); };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [reload]);
+}
+
+function Activity({ incident: i }: { incident: Incident }) {
+  if (!i.activity) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 text-xs tabular text-muted">
+      <Badge tone={i.activity === "burst" ? "bad" : "neutral"}>{humanize(i.activity)}</Badge>
+      <span>{i.runs_5m} in 5 min · {i.runs_1h} in 1 hr</span>
+      {!!i.regressions && <span>{i.regressions} regression{i.regressions === 1 ? "" : "s"}</span>}
+    </span>
+  );
+}
+
 export function IncidentsPage() {
   const params = useSearchParams();
   const router = useRouter();
   const status = params.get("status") || "";
   const { data, error, loading, reload } = useApi<{ incidents: Incident[] }>(`/incidents${status ? `?status=${status}` : ""}`);
   const list = data?.incidents || [];
+  useWindowRefresh(reload);
   return (
     <>
-      <PageHeader title="Incidents" sub="Failed runs grouped by root cause. One incident per recurring problem, with severity rising as it repeats." />
+      <PageHeader title="Incidents" sub="Runs grouped by root cause. Severity follows the last 5 minutes and the last hour of activity." />
       <div className="mb-4 max-w-[200px]">
         <Select label="Status" value={status} onChange={e => router.replace(`/incidents${e.target.value ? `?status=${e.target.value}` : ""}`)}>
           <option value="">Any status</option><option value="open">Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option>
@@ -43,7 +67,8 @@ export function IncidentsPage() {
                     <span className="font-mono text-xs text-muted">#{i.id}</span>
                     <span className="font-semibold">{i.title}</span>
                   </div>
-                  <p className="mt-0.5 truncate text-sm text-muted">{i.root_cause}</p>
+                  <p className="my-1 truncate text-sm text-muted">{i.template || i.root_cause}</p>
+                  <Activity incident={i} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
                   <Badge tone={severityTone(i.severity)}>{i.severity}</Badge>
@@ -66,6 +91,7 @@ export function IncidentDetail() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const readOnly = useReadOnly();
+  useWindowRefresh(reload);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !i) return <Loading rows={8} />;
   if (!i) return null;
@@ -76,6 +102,7 @@ export function IncidentDetail() {
       <Link href="/incidents" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft size={14} />Incidents</Link>
       <PageHeader eyebrow={`Incident #${i.id} · ${i.project}`} title={i.title}
         sub={<span className="flex flex-wrap items-center gap-2"><Badge tone={severityTone(i.severity)}>{i.severity}</Badge><Badge tone={statusTone(i.status)}>{i.status}</Badge>
+          <Activity incident={i} />
           <span>{i.run_count} runs · first {when(i.first_seen)} · last {ago(i.last_seen)}</span></span>}
         action={readOnly ? <span className="text-xs text-muted">Read-only demo: incidents cannot be changed</span> : <div className="flex gap-2">
           {i.status !== "acknowledged" && i.status !== "resolved" && <Button disabled={busy} onClick={() => setStatus("acknowledged")}>Acknowledge</Button>}
@@ -84,7 +111,10 @@ export function IncidentDetail() {
       {err && <p className="text-sm text-bad">{err}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Root cause" eyebrow={humanize(i.category)}>
-          <p className="text-sm">{i.root_cause}</p>
+          {i.template && <div className="mb-3"><div className="eyebrow mb-1">Incident template</div>
+            <code className="break-words text-xs">{i.template}</code></div>}
+          <div className="eyebrow mb-1">First example</div>
+          <p className="break-words text-sm">{i.root_cause}</p>
           <div className="mt-3 rounded-md bg-sunken p-3 text-sm"><div className="eyebrow mb-1">Suggested fix</div>{i.suggested_fix}</div>
           <p className="mt-3 break-words font-mono text-[11px] text-muted">signature: {i.signature}</p>
         </Panel>

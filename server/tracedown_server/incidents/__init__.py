@@ -1,10 +1,4 @@
-"""Incidents (v1.3): many runs, one root cause.
-
-Each analysed run with a root cause gets a **signature**:
-``category | agent | target | normalized title`` where *target* is the tool, retrieval
-source, model or memory key involved and the title has quoted values, numbers and ids
-replaced. Runs sharing a signature are one incident, so "132 affected runs" is a
-count, not a guess.
+"""Group runs into incidents using semantic identifiers and persisted Drain templates.
 
 An incident keeps a timeline of events (opened, escalated, notified, resolved,
 regressed) and of affected runs per hour, a rule-based suggested fix, and drives the
@@ -17,6 +11,9 @@ import re
 import time
 from collections import Counter
 from typing import Any, Dict, List, Optional
+
+from . import drain
+from .normalization import normalize
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incidents (
@@ -51,7 +48,9 @@ CREATE TABLE IF NOT EXISTS incident_events (
     detail       TEXT
 );
 CREATE INDEX IF NOT EXISTS incident_runs_trace ON incident_runs(trace_id);
-"""
+CREATE INDEX IF NOT EXISTS incident_runs_window ON incident_runs(incident_id, at);
+CREATE INDEX IF NOT EXISTS incident_events_kind ON incident_events(incident_id, kind, at);
+""" + drain.SCHEMA
 
 SEVERITY_ORDER = ["low", "medium", "high", "critical"]
 # Categories that hurt users silently (the run "succeeded") start one level higher.
@@ -59,17 +58,6 @@ SILENT = {"hallucination", "stale_source", "prompt_injection"}
 
 
 # ----------------------------------------------------------------------------- signature
-
-_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
-_HEX = re.compile(r"\b[0-9a-f]{8,}\b")
-_NUM = re.compile(r"\b\d+(?:\.\d+)?\b")
-
-
-def normalize(text: str) -> str:
-    text = _QUOTED.sub("<v>", text)
-    text = _HEX.sub("<id>", text)
-    return _NUM.sub("<n>", text).strip()
-
 
 def target_of(finding: Dict[str, Any], span: Optional[Dict[str, Any]]) -> Optional[str]:
     if span is None:
@@ -89,16 +77,23 @@ def target_of(finding: Dict[str, Any], span: Optional[Dict[str, Any]]) -> Option
     return span["name"]
 
 
-def signature(report: Dict[str, Any], spans_by_id: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _evidence(report: Dict[str, Any], spans_by_id: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     rc = report.get("root_cause")
     if not rc:
         return None
     span = spans_by_id.get(rc["span_id"])
     target = target_of(rc, span)
     agent = (span or {}).get("attributes", {}).get("tdn.agent.name") or report.get("agent")
-    sig = " | ".join([rc["category"], str(agent), str(target), normalize(rc["title"])])
-    return {"signature": sig, "category": rc["category"], "agent": agent, "target": target,
+    return {"category": rc["category"], "agent": agent, "target": target,
             "title": rc["title"], "label": rc.get("label", rc["category"])}
+
+
+def signature(report: Dict[str, Any], spans_by_id: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Readable per-run signature. The stable incident key is the seed of the learned template."""
+    sig = _evidence(report, spans_by_id)
+    if sig:
+        sig["signature"] = " | ".join([sig["category"], str(sig["agent"]), str(sig["target"]), normalize(sig["title"])])
+    return sig
 
 
 # ----------------------------------------------------------------------------- suggested fixes
@@ -146,13 +141,55 @@ def suggest_fix(category: str, target: Optional[str], finding: Dict[str, Any]) -
 
 # ----------------------------------------------------------------------------- persistence
 
-def _severity(category: str, run_count: int, recent_hour: int) -> str:
-    level = 0 if run_count < 5 else 1 if run_count < 20 else 2
-    if recent_hour >= 50:
+_MINUTE = 60 * 10**9
+
+
+def _activity(category: str, short: int, hour: int) -> tuple[str, str]:
+    """Both windows end at the same wall clock. Old backfills cannot create a current burst."""
+    if short >= 25 or hour >= 50:
         level = 3
-    if category in SILENT:
-        level = min(level + 1, 3)
-    return SEVERITY_ORDER[level]
+    elif short >= 10 or hour >= 20:
+        level = 2
+    else:
+        level = int(hour >= 5)
+    if category in SILENT and hour:
+        level = min(3, level + 1)
+    activity = "burst" if short >= 10 else "recurring" if hour >= 5 else "sporadic" if hour else "quiet"
+    return SEVERITY_ORDER[level], activity
+
+
+def _views(store, where, args, now):
+    # Recompute on reads too. Quiet periods need no job, writes or fake timeline events.
+    rows = store.query(
+        """SELECT i.*, t.tokens,
+            (SELECT COUNT(*) FROM incident_runs r WHERE r.incident_id=i.id AND r.at>? AND r.at<=?) AS runs_5m,
+            (SELECT COUNT(*) FROM incident_runs r WHERE r.incident_id=i.id AND r.at>? AND r.at<=?) AS runs_1h,
+            (SELECT COUNT(*) FROM incident_events e WHERE e.incident_id=i.id AND e.kind='regressed') AS regressions
+           FROM incidents i LEFT JOIN incident_templates t ON t.incident_id=i.id WHERE """ + where,
+        (now - 5 * _MINUTE, now, now - 60 * _MINUTE, now, *args))
+    for row in rows:
+        raw = row.pop("tokens")
+        row["template"] = drain.render(raw) if raw else normalize(row["root_cause"])
+        row["severity"], row["activity"] = _activity(row["category"], row["runs_5m"], row["runs_1h"])
+    return rows
+
+
+def _refresh(store, iid: int, now: int, *, new_at: Optional[int] = None):
+    """A new membership increments once. Corrections can remove either time boundary."""
+    if new_at is None:
+        stats = store.query("SELECT COUNT(*) n, MIN(at) first_seen, MAX(at) last_seen "
+                            "FROM incident_runs WHERE incident_id=?", (iid,))[0]
+        store.execute("UPDATE incidents SET run_count=?, first_seen=COALESCE(?, first_seen), "
+                      "last_seen=COALESCE(?, last_seen) WHERE id=?",
+                      (stats["n"], stats["first_seen"], stats["last_seen"], iid))
+    else:
+        store.execute("UPDATE incidents SET run_count=run_count+1, "
+                      "first_seen=CASE WHEN run_count=0 OR first_seen>? THEN ? ELSE first_seen END, "
+                      "last_seen=CASE WHEN run_count=0 OR last_seen<? THEN ? ELSE last_seen END WHERE id=?",
+                      (new_at, new_at, new_at, new_at, iid))
+    inc = _views(store, "i.id=?", (iid,), now)[0]
+    store.execute("UPDATE incidents SET severity=? WHERE id=?", (inc["severity"], iid))
+    return inc
 
 
 def _event(store, incident_id: int, kind: str, detail: Any = None) -> None:
@@ -164,7 +201,7 @@ def reconcile(store, project: str, trace_id: str, report: Optional[Dict[str, Any
               spans: List[Dict[str, Any]], at_ns: int) -> Optional[Dict[str, Any]]:
     """Replace the trace's previous incident assignment inside the analysis transaction."""
     store.lock("incidents", project)
-    rec = record(store, project, report, spans, at_ns) if report else None
+    rec = _record(store, project, report, spans, at_ns) if report else None
     keep = rec["incident"]["id"] if rec else None
     old = store.query(
         "SELECT i.id FROM incidents i JOIN incident_runs r ON i.id=r.incident_id "
@@ -174,13 +211,9 @@ def reconcile(store, project: str, trace_id: str, report: Optional[Dict[str, Any
         if iid == keep:
             continue
         store.execute("DELETE FROM incident_runs WHERE incident_id=? AND trace_id=?", (iid, trace_id))
-        summary = store.query("SELECT COUNT(*) n, MIN(at) first_seen, MAX(at) last_seen "
-                              "FROM incident_runs WHERE incident_id=?", (iid,))[0]
-        store.execute("UPDATE incidents SET run_count=?, first_seen=COALESCE(?, first_seen), "
-                      "last_seen=COALESCE(?, last_seen) WHERE id=?",
-                      (summary["n"], summary["first_seen"], summary["last_seen"], iid))
+        summary = _refresh(store, iid, time.time_ns())
         _event(store, iid, "run_detached", {"trace_id": trace_id})
-        if not summary["n"]:
+        if not summary["run_count"]:
             store.execute("UPDATE incidents SET status='resolved', resolved_at=? "
                           "WHERE id=? AND status<>'resolved'", (time.time_ns(), iid))
     return rec
@@ -188,85 +221,82 @@ def reconcile(store, project: str, trace_id: str, report: Optional[Dict[str, Any
 
 def record(store, project: str, report: Dict[str, Any], spans: List[Dict[str, Any]],
            at_ns: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """Attach an analysed run to its incident. Returns {"incident", "events"} or None."""
-    if not report.get("root_cause"):
+    """Standalone equivalent for callers outside the ingest transaction."""
+    with store.transaction([report["trace_id"]]) as tx:
+        tx.lock("incidents", project)
+        return _record(tx, project, report, spans, at_ns)
+
+
+def _record(store, project, report, spans, at_ns):
+    sig = _evidence(report, {s["span_id"]: s for s in spans})
+    if not sig:
         return None
-    sig = signature(report, {s["span_id"]: s for s in spans})
-    if sig is None:
-        return None
-    at = at_ns or time.time_ns()
-    find = ("SELECT * FROM incidents WHERE project IS ? AND signature=?", (project, sig["signature"]))
-    existing = store.query(*find)
+    now = time.time_ns()
+    at = at_ns if at_ns is not None else now
+    tid = report["trace_id"]
+    message = drain.Message.build(project, sig)
+    iid = message.match(store, project, sig)
     events: List[str] = []
-    opened = False
-    if not existing:
-        # Several workers can meet the same new failure at once: whoever inserts first opens
-        # the incident, the others attach their run to it.
-        new_id = store.execute(
+    if iid is None:
+        iid = store.execute(
             "INSERT INTO incidents(project, signature, agent, category, target, title, root_cause, suggested_fix, "
-            "status, severity, run_count, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT DO NOTHING",
-            (project, sig["signature"], sig["agent"], sig["category"], sig["target"],
+            "status, severity, run_count, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (project, message.seed, sig["agent"], sig["category"], sig["target"],
              f"{sig['agent']}: {sig['label']}" + (f" in {sig['target']}" if sig["target"] else ""),
              sig["title"], suggest_fix(sig["category"], sig["target"], report["root_cause"]),
-             "open", _severity(sig["category"], 1, 1), 0, at, at))
-        existing = store.query(*find)
-        opened = new_id is not None and new_id == existing[0]["id"]
-    iid = existing[0]["id"]
-    linked = store.query("SELECT at FROM incident_runs WHERE incident_id=? AND trace_id=?",
-                         (iid, report["trace_id"]))
-    if linked and linked[0]["at"] == at:
-        return {"incident": existing[0], "events": []}
-    if opened:
-        _event(store, iid, "opened", {"trace_id": report["trace_id"]})
+             "open", "low", 0, at, at))
+        message.remember(store, iid)
+        _event(store, iid, "opened", {"trace_id": tid})
         events.append("incident.opened")
-    elif not linked and existing[0]["status"] == "resolved":
-        store.execute("UPDATE incidents SET status='open', resolved_at=NULL WHERE id=?", (iid,))
-        _event(store, iid, "regressed", {"trace_id": report["trace_id"]})
-        events.append("incident.regressed")
+    linked = store.query("SELECT at FROM incident_runs WHERE incident_id=? AND trace_id=?", (iid, tid))
+    if linked and linked[0]["at"] == at:
+        return {"incident": _views(store, "i.id=?", (iid,), now)[0], "events": []}
+    if not events and not linked:
+        previous = store.query("SELECT status, resolved_at FROM incidents WHERE id=?", (iid,))[0]
+        if previous["status"] == "resolved" and at > (previous["resolved_at"] or 0):
+            store.execute("UPDATE incidents SET status='open', resolved_at=NULL WHERE id=?", (iid,))
+            _event(store, iid, "regressed", {"trace_id": tid})
+            events.append("incident.regressed")
     store.execute("INSERT INTO incident_runs(incident_id, trace_id, at) VALUES (?,?,?) "
-                  "ON CONFLICT (incident_id, trace_id) DO UPDATE SET at=excluded.at",
-                  (iid, report["trace_id"], at))
-    summary = store.query("SELECT COUNT(*) n, MIN(at) first_seen, MAX(at) last_seen "
-                          "FROM incident_runs WHERE incident_id=?", (iid,))[0]
-    count = summary["n"]
-    hour = store.query("SELECT COUNT(*) n FROM incident_runs WHERE incident_id=? AND at>=?",
-                       (iid, at - 3600 * 10 ** 9))[0]["n"]
-    inc = store.query("SELECT * FROM incidents WHERE id=?", (iid,))[0]
-    sev = _severity(inc["category"], count, hour)
-    if not linked and SEVERITY_ORDER.index(sev) > SEVERITY_ORDER.index(inc["severity"]):
-        _event(store, iid, "escalated", {"from": inc["severity"], "to": sev, "runs": count})
-        events.append("incident.escalated")
-    else:
-        sev = inc["severity"]
-    store.execute("UPDATE incidents SET run_count=?, first_seen=?, last_seen=?, severity=? WHERE id=?",
-                  (count, summary["first_seen"], summary["last_seen"], sev, iid))
-    return {"incident": get(store, iid, with_timeline=False), "events": events}
+                  "ON CONFLICT (incident_id, trace_id) DO UPDATE SET at=excluded.at", (iid, tid, at))
+    inc = _refresh(store, iid, now, new_at=None if linked else at)
+    # Compare against the same window without this arrival. The persisted level
+    # may still reflect yesterday's burst when traffic starts again.
+    if not linked and not events and inc["status"] != "resolved" and now - 60 * _MINUTE < at <= now:
+        before, _ = _activity(inc["category"], inc["runs_5m"] - int(at > now - 5 * _MINUTE),
+                              inc["runs_1h"] - 1)
+        if SEVERITY_ORDER.index(inc["severity"]) > SEVERITY_ORDER.index(before):
+            _event(store, iid, "escalated", {"from": before, "to": inc["severity"], "runs": inc["run_count"]})
+            events.append("incident.escalated")
+    return {"incident": inc, "events": events}
 
 
 def set_status(store, incident_id: int, status: str, actor: str = "user") -> Dict[str, Any]:
     if status not in ("open", "acknowledged", "resolved"):
         raise ValueError("status must be open, acknowledged or resolved")
-    store.execute("UPDATE incidents SET status=?, resolved_at=? WHERE id=?",
-                  (status, time.time_ns() if status == "resolved" else None, incident_id))
-    _event(store, incident_id, status, {"by": actor})
-    return get(store, incident_id)
+    with store.transaction() as tx:
+        project = tx.query("SELECT project FROM incidents WHERE id=?", (incident_id,))[0]["project"]
+        tx.lock("incidents", project)
+        tx.execute("UPDATE incidents SET status=?, resolved_at=? WHERE id=?",
+                   (status, time.time_ns() if status == "resolved" else None, incident_id))
+        _event(tx, incident_id, status, {"by": actor})
+        return get(tx, incident_id)
 
 
 def list_incidents(store, project: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:
-    q, args = "SELECT * FROM incidents WHERE 1=1", []
+    q, args = "1=1", []
     if project:
-        q += " AND project=?"
+        q += " AND i.project=?"
         args.append(project)
     if status:
-        q += " AND status=?"
+        q += " AND i.status=?"
         args.append(status)
-    return store.query(q + " ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 "
-                           "WHEN 'medium' THEN 2 ELSE 3 END, last_seen DESC", args)
+    rows = _views(store, q, args, time.time_ns())
+    return sorted(rows, key=lambda r: (-SEVERITY_ORDER.index(r["severity"]), -r["last_seen"], r["id"]))
 
 
 def get(store, incident_id: int, with_timeline: bool = True) -> Optional[Dict[str, Any]]:
-    rows = store.query("SELECT * FROM incidents WHERE id=?", (incident_id,))
+    rows = _views(store, "i.id=?", (incident_id,), time.time_ns())
     if not rows:
         return None
     inc = rows[0]

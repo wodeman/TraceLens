@@ -19,6 +19,8 @@ export interface Claims {
 }
 
 export interface Incident {
+  template?: string; activity?: "quiet" | "sporadic" | "recurring" | "burst";
+  runs_5m?: number; runs_1h?: number; regressions?: number;
   id: number; project: string; signature: string; agent: string; category: string; target: string | null; title: string;
   root_cause: string; suggested_fix: string; status: string; severity: string; run_count: number;
   first_seen: number; last_seen: number; resolved_at: number | null;

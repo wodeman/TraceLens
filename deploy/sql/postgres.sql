@@ -122,6 +122,18 @@ CREATE TABLE IF NOT EXISTS incident_events (
     detail       TEXT
 );
 CREATE INDEX IF NOT EXISTS incident_runs_trace ON incident_runs(trace_id);
+CREATE INDEX IF NOT EXISTS incident_runs_window ON incident_runs(incident_id, at);
+CREATE INDEX IF NOT EXISTS incident_events_kind ON incident_events(incident_id, kind, at);
+
+CREATE TABLE IF NOT EXISTS incident_templates (
+    incident_id BIGINT PRIMARY KEY,
+    scope       TEXT NOT NULL,
+    token_count BIGINT NOT NULL,
+    branch      TEXT NOT NULL,
+    tokens      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS incident_template_leaf
+    ON incident_templates(scope, token_count, branch, incident_id);
 
 -- notification hooks
 CREATE TABLE IF NOT EXISTS hooks (
