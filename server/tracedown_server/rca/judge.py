@@ -16,15 +16,19 @@ explanation as evidence, and confidence capped at 0.9.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
 import urllib.error
 import urllib.request
 from itertools import zip_longest
+from threading import Lock
+from time import monotonic
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 JudgeFn = Callable[[str], str]
+_LOG = logging.getLogger(__name__)
 
 CATEGORIES = {
     "wrong_tool": "the agent called a tool/action it should not have (wrong action for the request or policy)",
@@ -151,29 +155,54 @@ def parse(answer: str) -> Optional[Dict[str, Any]]:
 
 # ----------------------------------------------------------------------------- providers (stdlib HTTP)
 
+def _positive_env(name: str, default: int | float) -> int | float:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw) if isinstance(default, int) else float(raw)
+        if value > 0 and (isinstance(value, int) or math.isfinite(value)):
+            return value
+    except ValueError:
+        pass
+    _LOG.warning("Invalid %s, using %s", name, default)
+    return default
+
+
+class _TemperatureRejected(RuntimeError):
+    """The provider rejected the optional sampling setting."""
+
+
 def _post(url: str, headers: Dict[str, str], body: Dict[str, Any], timeout: float = 60) -> Dict[str, Any]:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
-    except urllib.error.HTTPError as e:  # keep the provider's explanation
-        raise RuntimeError(f"{url}: HTTP {e.code}: {e.read()[:500].decode(errors='replace')}") from None
+    except urllib.error.HTTPError as e:
+        # A URL or error body can echo credentials, the prompt or model output.
+        with e:
+            if e.code in (400, 422) and b"temperature" in e.read(500).lower():
+                raise _TemperatureRejected("Judge provider rejected temperature") from None
+        raise RuntimeError(f"Judge provider HTTP {e.code}") from None
 
 
 def openai_judge(model: str, api_key: Optional[str] = None, base_url: Optional[str] = None) -> JudgeFn:
     key = api_key or os.environ.get("OPENAI_API_KEY", "")
     base = (base_url or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    timeout = _positive_env("TDN_JUDGE_TIMEOUT_S", 60.0)
 
     def call(prompt: str) -> str:
         r = _post(f"{base}/chat/completions", {"Authorization": f"Bearer {key}"},
-                  {"model": model, "temperature": 0, "messages": [{"role": "user", "content": prompt}]})
+                  {"model": model, "temperature": 0, "messages": [{"role": "user", "content": prompt}]},
+                  timeout=timeout)
         return r["choices"][0]["message"]["content"]
     return call
 
 
 def anthropic_judge(model: str, api_key: Optional[str] = None) -> JudgeFn:
     key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+    timeout = _positive_env("TDN_JUDGE_TIMEOUT_S", 60.0)
 
     # Newer models think before answering by default, and thinking counts against
     # max_tokens: a small budget returns no text at all. Leave room for both.
@@ -182,9 +211,10 @@ def anthropic_judge(model: str, api_key: Optional[str] = None) -> JudgeFn:
     def call(prompt: str) -> str:
         req = dict(body, messages=[{"role": "user", "content": prompt}])
         try:
-            r = _post("https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, req)
-        except RuntimeError as e:
-            if "temperature" not in str(e) or "temperature" not in req:
+            r = _post("https://api.anthropic.com/v1/messages",
+                      {"x-api-key": key, "anthropic-version": "2023-06-01"}, req, timeout=timeout)
+        except _TemperatureRejected:
+            if "temperature" not in req:
                 raise
             body.pop("temperature", None)  # newer models fix their own sampling settings
             return call(prompt)
@@ -197,17 +227,107 @@ def from_spec(spec: Optional[str]) -> Optional[JudgeFn]:
     if not spec:
         return None
     provider, _, model = spec.partition(":")
+    if not model.strip():
+        raise ValueError("missing judge model; use openai:<model> or anthropic:<model>")
     if provider == "openai":
         return openai_judge(model)
     if provider == "anthropic":
         return anthropic_judge(model)
-    raise ValueError(f"unknown judge provider {provider!r}; use openai:<model> or anthropic:<model>")
+    raise ValueError("unknown judge provider; use openai:<model> or anthropic:<model>")
 
 
-_default: Dict[str, Optional[JudgeFn]] = {}
+# ----------------------------------------------------------------------------- server default
+
+class JudgeCircuitOpen(RuntimeError):
+    """This call was skipped during cooldown or while another thread probed."""
 
 
-def default_judge() -> Optional[JudgeFn]:
-    if "fn" not in _default:
-        _default["fn"] = from_spec(os.environ.get("TDN_JUDGE"))
-    return _default["fn"]
+class _JudgeCircuit:
+    """One process-local circuit shared by the root-cause and fault prompts."""
+
+    def __init__(self, call: JudgeFn):
+        self._call = call
+        self._threshold = _positive_env("TDN_JUDGE_FAILURE_THRESHOLD", 3)
+        self._cooldown = _positive_env("TDN_JUDGE_COOLDOWN_S", 30.0)
+        self._lock = Lock()
+        self._state = "closed"
+        self._generation = 0
+        self._failures = 0
+        self._skipped = 0
+        self._retry_at = 0.0
+
+    def status(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "state": self._state,
+                "consecutive_failures": self._failures,
+                "skipped_calls": self._skipped,
+                "retry_after_s": max(0.0, self._retry_at - monotonic()) if self._state == "open" else 0.0,
+            }
+
+    def __call__(self, prompt: str) -> str:
+        with self._lock:
+            if self._state == "half_open" or (self._state == "open" and monotonic() < self._retry_at):
+                self._skipped += 1
+                raise JudgeCircuitOpen("LLM judge circuit open")
+            if self._state == "open":
+                self._state = "half_open"
+            generation = self._generation
+
+        # Never hold the lock during I/O. A nonempty answer still needs the
+        # task-specific parser, but a bad verdict is not a service outage.
+        success = False
+        try:
+            answer = self._call(prompt)
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError("Judge provider returned no text")
+            success = True
+            return answer
+        finally:
+            self._finish(generation, success)
+
+    def _finish(self, generation: int, success: bool) -> None:
+        with self._lock:
+            # Calls admitted before a trip must not undo it, extend its
+            # cooldown or change the outcome of a later probe.
+            if generation != self._generation:
+                return
+            if success:
+                self._failures = 0
+                if self._state == "closed":
+                    return
+                self._state = "closed"
+            else:
+                self._failures += 1
+                if self._state == "closed" and self._failures < self._threshold:
+                    return
+                self._state = "open"
+                self._retry_at = monotonic() + self._cooldown
+            self._generation += 1
+
+        if success:
+            _LOG.info("LLM judge circuit closed after successful probe")
+        else:
+            _LOG.warning("LLM judge circuit opened for %s seconds, using rules", self._cooldown)
+
+
+_default: Dict[str, Optional[_JudgeCircuit]] = {}
+_default_lock = Lock()
+
+
+def default_judge() -> Optional[_JudgeCircuit]:
+    with _default_lock:
+        if "fn" not in _default:
+            try:
+                call = from_spec(os.environ.get("TDN_JUDGE"))
+            except ValueError:
+                _LOG.warning("Invalid TDN_JUDGE configuration, using rules")
+                call = None
+            _default["fn"] = _JudgeCircuit(call) if call is not None else None
+        return _default["fn"]
+
+
+def judge_status() -> Dict[str, Any]:
+    """Snapshot the server default without contacting the provider or claiming a probe."""
+    judge = default_judge()
+    return judge.status() if judge is not None else {"state": "disabled"}

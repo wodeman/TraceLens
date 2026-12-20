@@ -156,13 +156,15 @@ Answer with JSON only: {{"fault": "agent|user|nobody", "confidence": <0..1>, "ex
 def judge_fault(run: RunView, judge, *, focus_steps=(), upstream_steps=()) -> Optional[Dict[str, Any]]:
     """Ask an LLM judge (any ``callable(prompt) -> str``) who caused a failed run."""
     import json
-    from .judge import transcript
+    from .judge import JudgeCircuitOpen, transcript
     try:
         context = transcript(run, focus_steps=focus_steps, upstream_steps=upstream_steps)
         answer = judge(FAULT_PROMPT.format(transcript=context))
         m = re.search(r"\{.*\}", answer or "", re.S)
         d = json.loads(m.group(0)) if m else {}
         conf = float(d.get("confidence", 0.5) or 0.5)
+    except JudgeCircuitOpen:
+        return None
     except Exception as exc:  # noqa: BLE001 - the judge is optional
         logging.getLogger(__name__).warning("Fault judge unavailable for trace %s (%s)",
                                             run.root["trace_id"], type(exc).__name__)

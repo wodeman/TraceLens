@@ -30,6 +30,12 @@ def router(store, directory, audit, policies, oidc) -> APIRouter:
             raise HTTPException(422, str(exc)) from exc
 
     # -------------------------------------------------------------- admin: users, keys, audit
+    @api.get("/admin/judge", tags=["admin"])
+    def judge_circuit(p: Principal = Depends(principal)) -> Dict[str, Any]:
+        from ..rca.judge import judge_status
+        need(p, "audit:read")
+        return judge_status()
+
     @api.get("/me", tags=["admin"])
     def me(p: Principal = Depends(principal)) -> Dict[str, Any]:
         return {**p.public(), "open_mode": directory.open_mode(), "sso": oidc is not None}

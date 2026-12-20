@@ -308,6 +308,8 @@ def _ask_judge(run: RunView, ranked: List[Finding], score, fn, n: int, upstream_
     cands = [f.as_dict() for f in ranked[:5]]
     try:
         verdict = J.parse(fn(J.build_prompt(run, cands, upstream_steps=upstream_steps)))
+    except J.JudgeCircuitOpen:
+        return None  # the circuit logs the transition once
     except Exception as exc:  # noqa: BLE001 - the judge is optional; rules still answer
         _LOG.warning("LLM judge unavailable for trace %s (%s)", run.root["trace_id"], type(exc).__name__)
         return None
