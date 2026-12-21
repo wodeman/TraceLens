@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="268" viewBox="0 0 800 268" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">模拟持续超时下的三版对照</title>
+<desc id="desc">上游基线和降级版均尝试调用 143 次，开启熔断后 3 次。故障列表与纯规则一致的记录从 113 条增加到 184 条。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+path{stroke-linejoin:round;stroke-linecap:round}
+.paper{fill:#ffffff}.paperS{stroke:#ffffff}
+.sunken{fill:#f5f7fb}.sunkenS{stroke:#f5f7fb}
+.ink{fill:#17263f}.inkS{stroke:#17263f}
+.sub{fill:#485b75}.subS{stroke:#485b75}
+.rule{fill:#d9e2ee}.ruleS{stroke:#d9e2ee}
+.muted{fill:#74869f}.mutedS{stroke:#74869f}
+.old{fill:#697f9e}.oldS{stroke:#697f9e}
+.oldSoft{fill:#e4eaf3}.oldSoftS{stroke:#e4eaf3}
+.brand{fill:#0e64b5}.brandS{stroke:#0e64b5}
+.brandSoft{fill:#e8f2ff}.brandSoftS{stroke:#e8f2ff}
+.good{fill:#037c6e}.goodS{stroke:#037c6e}
+.goodSoft{fill:#dcf5ef}.goodSoftS{stroke:#dcf5ef}
+.bad{fill:#b34727}.badS{stroke:#b34727}
+.badSoft{fill:#ffede5}.badSoftS{stroke:#ffede5}
+.on{fill:#fff}.onS{stroke:#fff}
+@media(prefers-color-scheme:dark){
+.paper{fill:#151b24}.paperS{stroke:#151b24}
+.sunken{fill:#202936}.sunkenS{stroke:#202936}
+.ink{fill:#f4f7fb}.inkS{stroke:#f4f7fb}
+.sub{fill:#c0cbdb}.subS{stroke:#c0cbdb}
+.rule{fill:#394658}.ruleS{stroke:#394658}
+.muted{fill:#9dadc3}.mutedS{stroke:#9dadc3}
+.old{fill:#acbcd4}.oldS{stroke:#acbcd4}
+.oldSoft{fill:#35465d}.oldSoftS{stroke:#35465d}
+.brand{fill:#76bfff}.brandS{stroke:#76bfff}
+.brandSoft{fill:#183653}.brandSoftS{stroke:#183653}
+.good{fill:#59dbbf}.goodS{stroke:#59dbbf}
+.goodSoft{fill:#173e38}.goodSoftS{stroke:#173e38}
+.bad{fill:#ff9b79}.badS{stroke:#ff9b79}
+.badSoft{fill:#492c26}.badSoftS{stroke:#492c26}
+.on{fill:#12202f}.onS{stroke:#12202f}
+}
+</style>
+<rect x="1" y="1" width="798" height="266" rx="15" class="paper ruleS"/>
+<text x="26" y="39" class="ink" font-size="22" font-weight="700" text-anchor="start">Judge 持续超时 · 模拟调用与规则降级</text>
+<text x="774" y="38" class="sub" font-size="15" font-weight="500" text-anchor="end">184 条 Who&amp;When 记录</text>
+<path d="M26 57H774" fill="none" class="ruleS" stroke-width="1"/>
+<text x="28" y="89" class="sub" font-size="16" font-weight="500" text-anchor="start">代码版本</text>
+<text x="227" y="89" class="sub" font-size="16" font-weight="500" text-anchor="start">模型调用尝试次数</text>
+<text x="498" y="89" class="sub" font-size="16" font-weight="500" text-anchor="start">故障列表与纯规则一致</text>
+<text x="28" y="132" class="ink" font-size="17" font-weight="600" text-anchor="start">上游基线</text>
+<rect x="227" y="119" width="178" height="14" rx="3" class="sunken"/>
+<rect x="227" y="119" width="178" height="14" rx="1.8" class="old"/>
+<rect x="498" y="119" width="159" height="14" rx="3" class="sunken"/>
+<rect x="498" y="119" width="97.65" height="14" rx="1.8" class="old"/>
+<text x="452" y="132" class="sub" font-size="18" font-weight="700" text-anchor="end">143</text>
+<text x="773" y="132" class="sub" font-size="17" font-weight="700" text-anchor="end">113 / 184</text>
+<text x="28" y="186" class="ink" font-size="17" font-weight="600" text-anchor="start">仅规则降级</text>
+<rect x="227" y="173" width="178" height="14" rx="3" class="sunken"/>
+<rect x="227" y="173" width="178" height="14" rx="1.8" class="brand"/>
+<rect x="498" y="173" width="159" height="14" rx="3" class="sunken"/>
+<rect x="498" y="173" width="159" height="14" rx="1.8" class="brand"/>
+<text x="452" y="186" class="brand" font-size="18" font-weight="700" text-anchor="end">143</text>
+<text x="773" y="186" class="brand" font-size="17" font-weight="700" text-anchor="end">184 / 184</text>
+<text x="28" y="240" class="good" font-size="17" font-weight="600" text-anchor="start">降级 + 三态熔断</text>
+<rect x="227" y="227" width="178" height="14" rx="3" class="sunken"/>
+<rect x="227" y="227" width="3.73" height="14" rx="1.8" class="good"/>
+<rect x="498" y="227" width="159" height="14" rx="3" class="sunken"/>
+<rect x="498" y="227" width="159" height="14" rx="1.8" class="good"/>
+<text x="452" y="240" class="good" font-size="18" font-weight="700" text-anchor="end">3</text>
+<text x="773" y="240" class="good" font-size="17" font-weight="700" text-anchor="end">184 / 184</text>
+</svg>

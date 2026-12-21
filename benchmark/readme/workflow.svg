@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="658" viewBox="0 0 800 658" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">从 Agent 执行链路到回归检测</title>
+<desc id="desc">Tracedown 负责链路采集、根因分析与故障归档。TraceLens 从历史故障生成用例，交替测试新旧两版，评估结果并由 CI 拦截回归。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+path{stroke-linejoin:round;stroke-linecap:round}
+.paper{fill:#ffffff}.paperS{stroke:#ffffff}
+.sunken{fill:#f5f7fb}.sunkenS{stroke:#f5f7fb}
+.ink{fill:#17263f}.inkS{stroke:#17263f}
+.sub{fill:#485b75}.subS{stroke:#485b75}
+.rule{fill:#d9e2ee}.ruleS{stroke:#d9e2ee}
+.muted{fill:#74869f}.mutedS{stroke:#74869f}
+.old{fill:#697f9e}.oldS{stroke:#697f9e}
+.oldSoft{fill:#e4eaf3}.oldSoftS{stroke:#e4eaf3}
+.brand{fill:#0e64b5}.brandS{stroke:#0e64b5}
+.brandSoft{fill:#e8f2ff}.brandSoftS{stroke:#e8f2ff}
+.good{fill:#037c6e}.goodS{stroke:#037c6e}
+.goodSoft{fill:#dcf5ef}.goodSoftS{stroke:#dcf5ef}
+.bad{fill:#b34727}.badS{stroke:#b34727}
+.badSoft{fill:#ffede5}.badSoftS{stroke:#ffede5}
+.on{fill:#fff}.onS{stroke:#fff}
+@media(prefers-color-scheme:dark){
+.paper{fill:#151b24}.paperS{stroke:#151b24}
+.sunken{fill:#202936}.sunkenS{stroke:#202936}
+.ink{fill:#f4f7fb}.inkS{stroke:#f4f7fb}
+.sub{fill:#c0cbdb}.subS{stroke:#c0cbdb}
+.rule{fill:#394658}.ruleS{stroke:#394658}
+.muted{fill:#9dadc3}.mutedS{stroke:#9dadc3}
+.old{fill:#acbcd4}.oldS{stroke:#acbcd4}
+.oldSoft{fill:#35465d}.oldSoftS{stroke:#35465d}
+.brand{fill:#76bfff}.brandS{stroke:#76bfff}
+.brandSoft{fill:#183653}.brandSoftS{stroke:#183653}
+.good{fill:#59dbbf}.goodS{stroke:#59dbbf}
+.goodSoft{fill:#173e38}.goodSoftS{stroke:#173e38}
+.bad{fill:#ff9b79}.badS{stroke:#ff9b79}
+.badSoft{fill:#492c26}.badSoftS{stroke:#492c26}
+.on{fill:#12202f}.onS{stroke:#12202f}
+}
+</style>
+<rect x="1" y="1" width="798" height="656" rx="15" class="paper ruleS"/>
+<rect x="16" y="14" width="768" height="236" rx="12" class="sunken"/>
+<rect x="137" y="25" width="178" height="34" rx="17" class="ink"/>
+<text x="226" y="48" class="paper" font-size="18" font-weight="650" text-anchor="middle">Agent 运行</text>
+<path d="M226 59v13" fill="none" class="brandS" stroke-width="2"/>
+<path d="M221 70h10l-5 7z" class="brand"/>
+<rect x="79" y="77" width="294" height="39" rx="8" class="brandSoft"/>
+<text x="226" y="103" class="brand" font-size="18" font-weight="650" text-anchor="middle">Trace 执行链路采集</text>
+<path d="M226 116v15" fill="none" class="brandS" stroke-width="2"/>
+<path d="M221 129h10l-5 7z" class="brand"/>
+<rect x="79" y="136" width="294" height="39" rx="8" class="brandSoft"/>
+<text x="226" y="162" class="brand" font-size="18" font-weight="650" text-anchor="middle">RCA 故障根因分析</text>
+<path d="M226 175v15" fill="none" class="brandS" stroke-width="2"/>
+<path d="M221 188h10l-5 7z" class="brand"/>
+<rect x="79" y="195" width="294" height="39" rx="8" class="brandSoft"/>
+<text x="226" y="221" class="brand" font-size="18" font-weight="650" text-anchor="middle">故障聚类与归档</text>
+<path d="M428 77h9v157h-9" fill="none" class="brandS" stroke-width="2"/>
+<text x="472" y="111" class="brand" font-size="21" font-weight="700" text-anchor="start">Tracedown 原有能力</text>
+<text x="472" y="144" class="sub" font-size="16.5" font-weight="400" text-anchor="start">记录每一步输入、输出与调用。</text>
+<text x="472" y="169" class="sub" font-size="16.5" font-weight="400" text-anchor="start">定位可能的故障源，归并同类报错，</text>
+<text x="472" y="194" class="sub" font-size="16.5" font-weight="400" text-anchor="start">支持从指定步骤回放。</text>
+<path d="M24 261H211M241 261H776" fill="none" class="mutedS" stroke-width="1.3" stroke-dasharray="5 5"/>
+<path d="M226 234v44" fill="none" class="goodS" stroke-width="2"/>
+<path d="M221 276h10l-5 7z" class="good"/>
+<rect x="79" y="283" width="294" height="39" rx="8" class="goodSoft"/>
+<text x="226" y="309" class="good" font-size="18" font-weight="650" text-anchor="middle">自动生成回归测试用例</text>
+<path d="M226 322v13" fill="none" class="goodS" stroke-width="2"/>
+<path d="M221 333h10l-5 7z" class="good"/>
+<rect x="79" y="340" width="294" height="39" rx="8" class="goodSoft"/>
+<text x="226" y="366" class="good" font-size="18" font-weight="650" text-anchor="middle">历史故障用例库</text>
+<path d="M226 379v13" fill="none" class="goodS" stroke-width="2"/>
+<path d="M221 390h10l-5 7z" class="good"/>
+<rect x="79" y="397" width="294" height="39" rx="8" class="goodSoft"/>
+<text x="226" y="423" class="good" font-size="18" font-weight="650" text-anchor="middle">新旧版本对照执行</text>
+<path d="M226 436V450H131M226 450H321" fill="none" class="goodS" stroke-width="2"/>
+<path d="M131 450v12" fill="none" class="goodS" stroke-width="2"/>
+<path d="M126 460h10l-5 7z" class="good"/>
+<path d="M321 450v12" fill="none" class="goodS" stroke-width="2"/>
+<path d="M316 460h10l-5 7z" class="good"/>
+<rect x="50" y="467" width="162" height="39" rx="8" class="goodSoft"/>
+<text x="131" y="493" class="good" font-size="18" font-weight="650" text-anchor="middle">旧版本 · 基线</text>
+<rect x="240" y="467" width="162" height="39" rx="8" class="goodSoft"/>
+<text x="321" y="493" class="good" font-size="18" font-weight="650" text-anchor="middle">新版本 · 候选</text>
+<path d="M131 506V521H321V506" fill="none" class="goodS" stroke-width="2"/>
+<path d="M226 521v12" fill="none" class="goodS" stroke-width="2"/>
+<path d="M221 531h10l-5 7z" class="good"/>
+<rect x="79" y="538" width="294" height="39" rx="8" class="goodSoft"/>
+<text x="226" y="564" class="good" font-size="18" font-weight="650" text-anchor="middle">多维度结果评测</text>
+<path d="M226 577v14" fill="none" class="goodS" stroke-width="2"/>
+<path d="M221 589h10l-5 7z" class="good"/>
+<rect x="79" y="596" width="294" height="40" rx="9" class="good"/>
+<text x="226" y="623" class="on" font-size="18" font-weight="650" text-anchor="middle">回归检测与发布拦截</text>
+<path d="M428 283h9v353h-9" fill="none" class="goodS" stroke-width="2"/>
+<text x="472" y="318" class="good" font-size="21" font-weight="700" text-anchor="start">TraceLens 二次开发</text>
+<text x="472" y="351" class="sub" font-size="16.5" font-weight="400" text-anchor="start">按故障组生成用例，保留来源链路。</text>
+<text x="472" y="376" class="sub" font-size="16.5" font-weight="400" text-anchor="start">开发者提供业务断言和工具替身。</text>
+<text x="472" y="441" class="ink" font-size="18" font-weight="650" text-anchor="start">同一输入，交替运行</text>
+<text x="472" y="468" class="sub" font-size="16.5" font-weight="400" text-anchor="start">默认每个版本执行 3 次。</text>
+<text x="472" y="544" class="ink" font-size="18" font-weight="650" text-anchor="start">核对断言、运行状态与诊断结果</text>
+<text x="472" y="574" class="sub" font-size="16.5" font-weight="400" text-anchor="start">全部用例稳定通过或确认修复，</text>
+<text x="472" y="599" class="sub" font-size="16.5" font-weight="400" text-anchor="start">接入检查的 CI 才放行。</text>
+</svg>

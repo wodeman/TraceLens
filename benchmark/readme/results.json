@@ -1,0 +1,349 @@
+{
+  "revisions": {
+    "86adbc4": "86adbc4b9cbd0d19dfffdcb67cc6b2c133edc1eb",
+    "1790a66": "1790a666c6fff14d7607fad7644aea360f0e2a88",
+    "3a7f4d3": "3a7f4d33f2b73cd4d3bc8f4e954684512e48be9e",
+    "c4e2ef4": "c4e2ef4240d2926773d0164b7cfe82ec961d35bf",
+    "6449ee6": "6449ee68f3a24be7aa3181a50fef496830ea02c9",
+    "170973e": "170973eae931f38d4d0dbd711c602dd4b98e7f07",
+    "af4cf9d": "af4cf9d25a2607661550fda65f4c7bf43d53e1c8"
+  },
+  "methods": {
+    "rca": "Python 3.12.13. hits and outage_calls follow versions in order. The same scorer, converters and input data were used for all versions. No external model calls.",
+    "together_root_first_root_last": "Load holdout blobs, then ingest spans in one batch or in two batches split at the root. Compare the first stored finding with both the labeled category and step.",
+    "outage": "184 Who&When traces. Simulate timeouts at the model boundary within one cooldown. Compare each findings list with that version's rules-only output. One trace may trigger several attempts.",
+    "attribution": "Two producers return a JSON object with slot Friday and the unrelated text Frid. Swap their order. The failing tool receives slot Friday. source means the JSON producer.",
+    "context": "Inspect the rendered Judge prompt for a 200-step trace with reference review-ref at step 42 and reservation-issue at the indicated step. The two flags report visibility of those strings.",
+    "replay": "Python from-step 2. Change only the first tool's input or name. The live tool is a local counter.",
+    "retries": "Submit identical root and failing tool spans six times. Count analyses, mocked OTLP forwards and notifier calls.",
+    "activity": "Record 25 distinct HTTP 403 failures at the same timestamp, then read at +5 and +60 minutes with no writes. Resolve and submit a duplicate, a late pre-resolution trace, then a new post-resolution trace in sequence.",
+    "cache_and_routing": "Warm A, B and aggregate, bump A and read again. old is a cache hit, new means recomputed. Insert 20000 distinct trace IDs and count cached routes. Both backends are simulated.",
+    "refund": "Run examples/release_gate.py in both directions on 3a7f4d3 with a local test client. Amounts alternate baseline and candidate in yuan. The expected value is 80.",
+    "api_selects": "Python 3.12.13, SQLite 3.50.4 in memory, FastAPI TestClient. Count top-level SELECT statements during one GET with limit equal to the number of runs. No queue or response cache. open_reverse queries the graph first. viewer uses a project-scoped key.",
+    "grouping": "Use benchmark/incidents/score.py from 3a7f4d3 with five shuffles. Counts and F1 are means. fp and fn count unordered trace pairs. cross_language restricts pairs to different languages. First blind revisions are recorded separately from known-case reruns."
+  },
+  "rca": {
+    "scorer": "c4e2ef4240d2926773d0164b7cfe82ec961d35bf",
+    "versions": [
+      "86adbc4b9cbd0d19dfffdcb67cc6b2c133edc1eb",
+      "1790a666c6fff14d7607fad7644aea360f0e2a88",
+      "3a7f4d33f2b73cd4d3bc8f4e954684512e48be9e"
+    ],
+    "sources": {
+      "ww": ["mingyin1/Agents_Failure_Attribution", "b2bae5c5b06d681d04ea5e9b63b7a30525c04925"],
+      "tau": ["sierra-research/tau-bench", "59a200c6d575d595120f1cb70fea53cef0632f6b"]
+    },
+    "archive_sha256": {
+      "ww": "1ba3e2b0722179da7f9613256b0b48d57d5f197ce72f247781bfe7acb78ae92e",
+      "tau": "f99f4c96270825edf0bd2da36157d4d183cc8f1a9925158c344fa5cec0a60919"
+    },
+    "scores": {
+      "holdout": {"n": 100, "hits": [100, 100, 100]},
+      "test": {"n": 120, "hits": [120, 120, 120]},
+      "together": {"n": 100, "hits": [100, 100, 100]},
+      "root_first": {"n": 100, "hits": [0, 100, 100]},
+      "root_last": {"n": 100, "hits": [100, 100, 100]},
+      "who_when": {"n": 184, "hits": [38, 38, 38]},
+      "ww_first_error_baseline": {"n": 184, "hits": [38, 38, 38]},
+      "ww_agent": {"n": 184, "hits": [94, 94, 94]},
+      "ww_step3": {"n": 184, "hits": [60, 60, 60]},
+      "tau_category": {"n": 499, "hits": [2, 2, 2]},
+      "tau_loc1": {"n": 383, "hits": [282, 282, 282]},
+      "tau_loc3": {"n": 383, "hits": [309, 309, 309]},
+      "outage_rule_findings_unchanged": {"n": 184, "hits": [113, 184, 184]},
+      "outage_no_request": {"n": 184, "hits": [112, 112, 182]}
+    },
+    "outage_calls": [143, 143, 3]
+  },
+  "python_probes": {
+    "86adbc4": {
+      "attribution": {"exact_first": "noise", "partial_first": "source"},
+      "replay": {
+        "same": {"outcome": "reused", "real_prefix_calls": 0},
+        "changed_input": {"outcome": "live", "real_prefix_calls": 1},
+        "changed_name": {"outcome": "reused", "real_prefix_calls": 0}
+      },
+      "context": {
+        "50": {"failure": false, "source": true, "rendered_steps": 118},
+        "100": {"failure": false, "source": true, "rendered_steps": 118},
+        "130": {"failure": false, "source": true, "rendered_steps": 119},
+        "150": {"failure": false, "source": true, "rendered_steps": 119},
+        "174": {"failure": false, "source": true, "rendered_steps": 119},
+        "190": {"failure": false, "source": true, "rendered_steps": 119},
+        "200": {"failure": false, "source": true, "rendered_steps": 119}
+      },
+      "retries": {"uploads": 6, "analyses": 6, "forward": 6, "notifications": 1},
+      "activity": {
+        "n1": "low",
+        "n5": "medium",
+        "n10": "medium",
+        "n20": "high",
+        "n25": "high",
+        "after5": "high",
+        "after60": "high",
+        "duplicate": "open",
+        "late": "open",
+        "new": "open"
+      },
+      "cache_after_a_write": {"a": "new", "b": "new", "all": "new"},
+      "route_entries_from_20000": 20000
+    },
+    "1790a66": {
+      "attribution": {"exact_first": "source", "partial_first": "source"},
+      "replay": {
+        "same": {"outcome": "reused", "real_prefix_calls": 0},
+        "changed_input": {"outcome": "blocked", "real_prefix_calls": 0},
+        "changed_name": {"outcome": "blocked", "real_prefix_calls": 0}
+      },
+      "context": {
+        "50": {"failure": true, "source": true, "rendered_steps": 120},
+        "100": {"failure": true, "source": true, "rendered_steps": 120},
+        "130": {"failure": true, "source": true, "rendered_steps": 120},
+        "150": {"failure": true, "source": true, "rendered_steps": 120},
+        "174": {"failure": true, "source": true, "rendered_steps": 120},
+        "190": {"failure": true, "source": true, "rendered_steps": 120},
+        "200": {"failure": true, "source": true, "rendered_steps": 120}
+      },
+      "retries": {"uploads": 6, "analyses": 1, "forward": 1, "notifications": 1},
+      "activity": {
+        "n1": "low",
+        "n5": "medium",
+        "n10": "medium",
+        "n20": "high",
+        "n25": "high",
+        "after5": "high",
+        "after60": "high",
+        "duplicate": "resolved",
+        "late": "open",
+        "new": "open"
+      },
+      "cache_after_a_write": {"a": "new", "b": "old", "all": "new"},
+      "route_entries_from_20000": 10000
+    },
+    "3a7f4d3": {
+      "attribution": {"exact_first": "source", "partial_first": "source"},
+      "replay": {
+        "same": {"outcome": "reused", "real_prefix_calls": 0},
+        "changed_input": {"outcome": "blocked", "real_prefix_calls": 0},
+        "changed_name": {"outcome": "blocked", "real_prefix_calls": 0}
+      },
+      "context": {
+        "50": {"failure": true, "source": true, "rendered_steps": 120},
+        "100": {"failure": true, "source": true, "rendered_steps": 120},
+        "130": {"failure": true, "source": true, "rendered_steps": 120},
+        "150": {"failure": true, "source": true, "rendered_steps": 120},
+        "174": {"failure": true, "source": true, "rendered_steps": 120},
+        "190": {"failure": true, "source": true, "rendered_steps": 120},
+        "200": {"failure": true, "source": true, "rendered_steps": 120}
+      },
+      "retries": {"uploads": 6, "analyses": 1, "forward": 1, "notifications": 1},
+      "activity": {
+        "n1": "low",
+        "n5": "medium",
+        "n10": "high",
+        "n20": "high",
+        "n25": "critical",
+        "after5": "high",
+        "after60": "low",
+        "duplicate": "resolved",
+        "late": "resolved",
+        "new": "open"
+      },
+      "cache_after_a_write": {"a": "new", "b": "old", "all": "new"},
+      "route_entries_from_20000": 10000
+    }
+  },
+  "refund": {
+    "fixed": {"exit_code": 0, "passed": true, "amounts": [120, 80, 120, 80, 120, 80]},
+    "regressed": {"exit_code": 1, "passed": false, "amounts": [80, 120, 80, 120, 80, 120]}
+  },
+  "api_select_columns": ["revision", "auth_mode", "runs", "endpoint", "selects"],
+  "api_selects": [
+    ["86adbc4", "static", 1, "/api/v1/runs", 3],
+    ["86adbc4", "static", 1, "/api/v1/agents/Bot/graph", 2],
+    ["86adbc4", "open", 1, "/api/v1/runs", 4],
+    ["86adbc4", "open", 1, "/api/v1/agents/Bot/graph", 2],
+    ["86adbc4", "open_reverse", 1, "/api/v1/agents/Bot/graph", 3],
+    ["86adbc4", "open_reverse", 1, "/api/v1/runs", 3],
+    ["86adbc4", "viewer", 1, "/api/v1/runs", 4],
+    ["86adbc4", "viewer", 1, "/api/v1/agents/Bot/graph", 3],
+    ["86adbc4", "static", 10, "/api/v1/runs", 12],
+    ["86adbc4", "static", 10, "/api/v1/agents/Bot/graph", 11],
+    ["86adbc4", "open", 10, "/api/v1/runs", 13],
+    ["86adbc4", "open", 10, "/api/v1/agents/Bot/graph", 11],
+    ["86adbc4", "open_reverse", 10, "/api/v1/agents/Bot/graph", 12],
+    ["86adbc4", "open_reverse", 10, "/api/v1/runs", 12],
+    ["86adbc4", "viewer", 10, "/api/v1/runs", 13],
+    ["86adbc4", "viewer", 10, "/api/v1/agents/Bot/graph", 12],
+    ["86adbc4", "static", 25, "/api/v1/runs", 27],
+    ["86adbc4", "static", 25, "/api/v1/agents/Bot/graph", 26],
+    ["86adbc4", "open", 25, "/api/v1/runs", 28],
+    ["86adbc4", "open", 25, "/api/v1/agents/Bot/graph", 26],
+    ["86adbc4", "open_reverse", 25, "/api/v1/agents/Bot/graph", 27],
+    ["86adbc4", "open_reverse", 25, "/api/v1/runs", 27],
+    ["86adbc4", "viewer", 25, "/api/v1/runs", 28],
+    ["86adbc4", "viewer", 25, "/api/v1/agents/Bot/graph", 27],
+    ["86adbc4", "static", 50, "/api/v1/runs", 52],
+    ["86adbc4", "static", 50, "/api/v1/agents/Bot/graph", 51],
+    ["86adbc4", "open", 50, "/api/v1/runs", 53],
+    ["86adbc4", "open", 50, "/api/v1/agents/Bot/graph", 51],
+    ["86adbc4", "open_reverse", 50, "/api/v1/agents/Bot/graph", 52],
+    ["86adbc4", "open_reverse", 50, "/api/v1/runs", 52],
+    ["86adbc4", "viewer", 50, "/api/v1/runs", 53],
+    ["86adbc4", "viewer", 50, "/api/v1/agents/Bot/graph", 52],
+    ["3a7f4d3", "static", 1, "/api/v1/runs", 3],
+    ["3a7f4d3", "static", 1, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open", 1, "/api/v1/runs", 4],
+    ["3a7f4d3", "open", 1, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open_reverse", 1, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "open_reverse", 1, "/api/v1/runs", 3],
+    ["3a7f4d3", "viewer", 1, "/api/v1/runs", 4],
+    ["3a7f4d3", "viewer", 1, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "static", 10, "/api/v1/runs", 3],
+    ["3a7f4d3", "static", 10, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open", 10, "/api/v1/runs", 4],
+    ["3a7f4d3", "open", 10, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open_reverse", 10, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "open_reverse", 10, "/api/v1/runs", 3],
+    ["3a7f4d3", "viewer", 10, "/api/v1/runs", 4],
+    ["3a7f4d3", "viewer", 10, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "static", 25, "/api/v1/runs", 3],
+    ["3a7f4d3", "static", 25, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open", 25, "/api/v1/runs", 4],
+    ["3a7f4d3", "open", 25, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open_reverse", 25, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "open_reverse", 25, "/api/v1/runs", 3],
+    ["3a7f4d3", "viewer", 25, "/api/v1/runs", 4],
+    ["3a7f4d3", "viewer", 25, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "static", 50, "/api/v1/runs", 3],
+    ["3a7f4d3", "static", 50, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open", 50, "/api/v1/runs", 4],
+    ["3a7f4d3", "open", 50, "/api/v1/agents/Bot/graph", 2],
+    ["3a7f4d3", "open_reverse", 50, "/api/v1/agents/Bot/graph", 3],
+    ["3a7f4d3", "open_reverse", 50, "/api/v1/runs", 3],
+    ["3a7f4d3", "viewer", 50, "/api/v1/runs", 4],
+    ["3a7f4d3", "viewer", 50, "/api/v1/agents/Bot/graph", 3]
+  ],
+  "first_blind_revision": {"dev": null, "holdout": "6449ee6", "blind-v2": "170973e", "blind-v3": "af4cf9d"},
+  "grouping": {
+    "dev": {
+      "sha256": "4b7e72008616054df91cd3c965ef8690e06b3154aafa24bd18313eb65ea2de22",
+      "seeds": [7, 31, 101, 509, 2025],
+      "c4e2ef4": {"samples": 182, "gold_clusters": 51, "predicted_clusters": 83, "tp": 147, "fp": 184, "fn": 136, "f1": 0.4788273615635179},
+      "6449ee6": {"samples": 182, "gold_clusters": 51, "predicted_clusters": 51, "tp": 283, "fp": 0, "fn": 0, "f1": 1},
+      "3a7f4d3": {"samples": 182, "gold_clusters": 51, "predicted_clusters": 51, "tp": 283, "fp": 0, "fn": 0, "f1": 1}
+    },
+    "holdout": {
+      "sha256": "224f14e28aa4038ce7a650df022de80f0871d5f890a2360949ca78df13117fa5",
+      "seeds": [7, 31, 101, 509, 2025],
+      "c4e2ef4": {
+        "samples": 80,
+        "gold_clusters": 20,
+        "predicted_clusters": 79,
+        "tp": 1,
+        "fp": 0,
+        "fn": 124,
+        "f1": 0.015873015873015872,
+        "cross_language": {"tp": 0, "fp": 0, "fn": 80, "f1": 0}
+      },
+      "6449ee6": {
+        "samples": 80,
+        "gold_clusters": 20,
+        "predicted_clusters": 72,
+        "tp": 7,
+        "fp": 4,
+        "fn": 118,
+        "f1": 0.10294117647058823,
+        "cross_language": {"tp": 0, "fp": 0, "fn": 80, "f1": 0}
+      },
+      "3a7f4d3": {
+        "samples": 80,
+        "gold_clusters": 20,
+        "predicted_clusters": 20,
+        "tp": 125,
+        "fp": 0,
+        "fn": 0,
+        "f1": 1,
+        "cross_language": {"tp": 80, "fp": 0, "fn": 0, "f1": 1}
+      }
+    },
+    "blind-v2": {
+      "sha256": "43f63147aaa0b7a1f8eef0ead3f6e400edbc4d737cf515269caf755b7b0e6db4",
+      "seeds": [7, 31, 101, 509, 2025],
+      "c4e2ef4": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 120,
+        "tp": 0,
+        "fp": 0,
+        "fn": 180,
+        "f1": 0,
+        "cross_language": {"tp": 0, "fp": 0, "fn": 120, "f1": 0}
+      },
+      "170973e": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 114,
+        "tp": 10,
+        "fp": 0,
+        "fn": 170,
+        "f1": 0.10526315789473684,
+        "cross_language": {"tp": 7, "fp": 0, "fn": 113, "f1": 0.11023622047244094}
+      },
+      "af4cf9d": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 75,
+        "tp": 85,
+        "fp": 0,
+        "fn": 95,
+        "f1": 0.6415094339622641,
+        "cross_language": {"tp": 56, "fp": 0, "fn": 64, "f1": 0.6363636363636364}
+      },
+      "3a7f4d3": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 77,
+        "tp": 78,
+        "fp": 0,
+        "fn": 102,
+        "f1": 0.6046511627906976,
+        "cross_language": {"tp": 52, "fp": 0, "fn": 68, "f1": 0.6046511627906976}
+      }
+    },
+    "blind-v3": {
+      "sha256": "dadab7e1b920e711e0120507099cf4a25ed3b4fcbc93874d286641f9f469a6e8",
+      "seeds": [7, 31, 101, 509, 2025],
+      "c4e2ef4": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 120,
+        "tp": 0,
+        "fp": 0,
+        "fn": 180,
+        "f1": 0,
+        "cross_language": {"tp": 0, "fp": 0, "fn": 120, "f1": 0}
+      },
+      "af4cf9d": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 96,
+        "tp": 42,
+        "fp": 4,
+        "fn": 138,
+        "f1": 0.37168141592920356,
+        "cross_language": {"tp": 29, "fp": 2, "fn": 91, "f1": 0.3841059602649007}
+      },
+      "3a7f4d3": {
+        "samples": 120,
+        "gold_clusters": 30,
+        "predicted_clusters": 98,
+        "tp": 40,
+        "fp": 0,
+        "fn": 140,
+        "f1": 0.36363636363636365,
+        "cross_language": {"tp": 28, "fp": 0, "fn": 92, "f1": 0.3783783783783784}
+      }
+    }
+  }
+}

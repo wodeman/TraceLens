@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="234" viewBox="0 0 800 234" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">退款检查的六次交替执行</title>
+<desc id="desc">第一次从 120 元修正到 80 元，三次候选运行均通过。第二次反向比较，候选三次均输出 120 元，被拦截。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+path{stroke-linejoin:round;stroke-linecap:round}
+.paper{fill:#ffffff}.paperS{stroke:#ffffff}
+.sunken{fill:#f5f7fb}.sunkenS{stroke:#f5f7fb}
+.ink{fill:#17263f}.inkS{stroke:#17263f}
+.sub{fill:#485b75}.subS{stroke:#485b75}
+.rule{fill:#d9e2ee}.ruleS{stroke:#d9e2ee}
+.muted{fill:#74869f}.mutedS{stroke:#74869f}
+.old{fill:#697f9e}.oldS{stroke:#697f9e}
+.oldSoft{fill:#e4eaf3}.oldSoftS{stroke:#e4eaf3}
+.brand{fill:#0e64b5}.brandS{stroke:#0e64b5}
+.brandSoft{fill:#e8f2ff}.brandSoftS{stroke:#e8f2ff}
+.good{fill:#037c6e}.goodS{stroke:#037c6e}
+.goodSoft{fill:#dcf5ef}.goodSoftS{stroke:#dcf5ef}
+.bad{fill:#b34727}.badS{stroke:#b34727}
+.badSoft{fill:#ffede5}.badSoftS{stroke:#ffede5}
+.on{fill:#fff}.onS{stroke:#fff}
+@media(prefers-color-scheme:dark){
+.paper{fill:#151b24}.paperS{stroke:#151b24}
+.sunken{fill:#202936}.sunkenS{stroke:#202936}
+.ink{fill:#f4f7fb}.inkS{stroke:#f4f7fb}
+.sub{fill:#c0cbdb}.subS{stroke:#c0cbdb}
+.rule{fill:#394658}.ruleS{stroke:#394658}
+.muted{fill:#9dadc3}.mutedS{stroke:#9dadc3}
+.old{fill:#acbcd4}.oldS{stroke:#acbcd4}
+.oldSoft{fill:#35465d}.oldSoftS{stroke:#35465d}
+.brand{fill:#76bfff}.brandS{stroke:#76bfff}
+.brandSoft{fill:#183653}.brandSoftS{stroke:#183653}
+.good{fill:#59dbbf}.goodS{stroke:#59dbbf}
+.goodSoft{fill:#173e38}.goodSoftS{stroke:#173e38}
+.bad{fill:#ff9b79}.badS{stroke:#ff9b79}
+.badSoft{fill:#492c26}.badSoftS{stroke:#492c26}
+.on{fill:#12202f}.onS{stroke:#12202f}
+}
+</style>
+<rect x="1" y="1" width="798" height="232" rx="15" class="paper ruleS"/>
+<text x="26" y="39" class="ink" font-size="22" font-weight="700" text-anchor="start">退款检查 · 两个版本各运行 3 次</text>
+<text x="774" y="38" class="sub" font-size="15" font-weight="500" text-anchor="end">业务断言要求退款 80 元</text>
+<path d="M26 56H774" fill="none" class="ruleS" stroke-width="1"/>
+<text x="183" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">基线</text>
+<text x="255" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">候选</text>
+<text x="327" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">基线</text>
+<text x="399" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">候选</text>
+<text x="471" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">基线</text>
+<text x="543" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">候选</text>
+<text x="690" y="86" class="sub" font-size="16" font-weight="500" text-anchor="middle">发布判定</text>
+<text x="27" y="126" class="ink" font-size="18" font-weight="650" text-anchor="start">修复旧政策</text>
+<rect x="151" y="102" width="64" height="40" rx="7" class="badSoft"/>
+<text x="183" y="129" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<rect x="223" y="102" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="255" y="129" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<rect x="295" y="102" width="64" height="40" rx="7" class="badSoft"/>
+<text x="327" y="129" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<rect x="367" y="102" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="399" y="129" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<rect x="439" y="102" width="64" height="40" rx="7" class="badSoft"/>
+<text x="471" y="129" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<rect x="511" y="102" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="543" y="129" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<path d="M585 122h21l-5-5m5 5l-5 5" fill="none" class="mutedS" stroke-width="1.8"/>
+<text x="695" y="120" class="good" font-size="17" font-weight="700" text-anchor="middle">放行 · fixed</text>
+<text x="695" y="141" class="sub" font-size="14" font-weight="400" text-anchor="middle">退出码 0</text>
+<text x="27" y="194" class="ink" font-size="18" font-weight="650" text-anchor="start">旧问题重现</text>
+<rect x="151" y="170" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="183" y="197" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<rect x="223" y="170" width="64" height="40" rx="7" class="badSoft"/>
+<text x="255" y="197" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<rect x="295" y="170" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="327" y="197" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<rect x="367" y="170" width="64" height="40" rx="7" class="badSoft"/>
+<text x="399" y="197" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<rect x="439" y="170" width="64" height="40" rx="7" class="goodSoft"/>
+<text x="471" y="197" class="good" font-size="20" font-weight="650" text-anchor="middle">80</text>
+<rect x="511" y="170" width="64" height="40" rx="7" class="badSoft"/>
+<text x="543" y="197" class="bad" font-size="20" font-weight="650" text-anchor="middle">120</text>
+<path d="M585 190h21l-5-5m5 5l-5 5" fill="none" class="mutedS" stroke-width="1.8"/>
+<text x="695" y="188" class="bad" font-size="17" font-weight="700" text-anchor="middle">拦截 · regressed</text>
+<text x="695" y="209" class="sub" font-size="14" font-weight="400" text-anchor="middle">退出码 1</text>
+</svg>

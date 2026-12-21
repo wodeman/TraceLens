@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="242" viewBox="0 0 800 242" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">故障等级随近期错误频率变化</title>
+<desc id="desc">上游按累计数量分级，满 25 条后一直为高。TraceLens 在第 10 条升为高，第 25 条升为严重，5 分钟无新增后降为高，1 小时无新增后降为低。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+path{stroke-linejoin:round;stroke-linecap:round}
+.paper{fill:#ffffff}.paperS{stroke:#ffffff}
+.sunken{fill:#f5f7fb}.sunkenS{stroke:#f5f7fb}
+.ink{fill:#17263f}.inkS{stroke:#17263f}
+.sub{fill:#485b75}.subS{stroke:#485b75}
+.rule{fill:#d9e2ee}.ruleS{stroke:#d9e2ee}
+.muted{fill:#74869f}.mutedS{stroke:#74869f}
+.old{fill:#697f9e}.oldS{stroke:#697f9e}
+.oldSoft{fill:#e4eaf3}.oldSoftS{stroke:#e4eaf3}
+.brand{fill:#0e64b5}.brandS{stroke:#0e64b5}
+.brandSoft{fill:#e8f2ff}.brandSoftS{stroke:#e8f2ff}
+.good{fill:#037c6e}.goodS{stroke:#037c6e}
+.goodSoft{fill:#dcf5ef}.goodSoftS{stroke:#dcf5ef}
+.bad{fill:#b34727}.badS{stroke:#b34727}
+.badSoft{fill:#ffede5}.badSoftS{stroke:#ffede5}
+.on{fill:#fff}.onS{stroke:#fff}
+@media(prefers-color-scheme:dark){
+.paper{fill:#151b24}.paperS{stroke:#151b24}
+.sunken{fill:#202936}.sunkenS{stroke:#202936}
+.ink{fill:#f4f7fb}.inkS{stroke:#f4f7fb}
+.sub{fill:#c0cbdb}.subS{stroke:#c0cbdb}
+.rule{fill:#394658}.ruleS{stroke:#394658}
+.muted{fill:#9dadc3}.mutedS{stroke:#9dadc3}
+.old{fill:#acbcd4}.oldS{stroke:#acbcd4}
+.oldSoft{fill:#35465d}.oldSoftS{stroke:#35465d}
+.brand{fill:#76bfff}.brandS{stroke:#76bfff}
+.brandSoft{fill:#183653}.brandSoftS{stroke:#183653}
+.good{fill:#59dbbf}.goodS{stroke:#59dbbf}
+.goodSoft{fill:#173e38}.goodSoftS{stroke:#173e38}
+.bad{fill:#ff9b79}.badS{stroke:#ff9b79}
+.badSoft{fill:#492c26}.badSoftS{stroke:#492c26}
+.on{fill:#12202f}.onS{stroke:#12202f}
+}
+</style>
+<rect x="1" y="1" width="798" height="240" rx="15" class="paper ruleS"/>
+<text x="26" y="39" class="ink" font-size="22" font-weight="700" text-anchor="start">同类故障集中出现后，等级如何变化？</text>
+<text x="774" y="38" class="sub" font-size="15" font-weight="500" text-anchor="end">模拟时钟 · 同一工具报错 25 次</text>
+<path d="M26 57H774" fill="none" class="ruleS" stroke-width="1"/>
+<text x="350" y="85" class="sub" font-size="16" font-weight="500" text-anchor="middle">同一时刻累计出错的运行数</text>
+<text x="668" y="85" class="sub" font-size="16" font-weight="500" text-anchor="middle">此后无新增</text>
+<path d="M560 72V222" fill="none" class="ruleS" stroke-width="1"/>
+<text x="196" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">1 条</text>
+<text x="273" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">5 条</text>
+<text x="350" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">10 条</text>
+<text x="427" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">20 条</text>
+<text x="504" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">25 条</text>
+<text x="616" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">5 分钟后</text>
+<text x="720" y="116" class="ink" font-size="16" font-weight="500" text-anchor="middle">1 小时后</text>
+<text x="26" y="157" class="ink" font-size="17" font-weight="650" text-anchor="start">上游基线</text>
+<rect x="163" y="132" width="66" height="38" rx="6" class="sunken"/>
+<text x="196" y="157" class="sub" font-size="18" font-weight="650" text-anchor="middle">低</text>
+<rect x="240" y="132" width="66" height="38" rx="6" class="brandSoft"/>
+<text x="273" y="157" class="brand" font-size="18" font-weight="650" text-anchor="middle">中</text>
+<rect x="317" y="132" width="66" height="38" rx="6" class="brandSoft"/>
+<text x="350" y="157" class="brand" font-size="18" font-weight="650" text-anchor="middle">中</text>
+<rect x="394" y="132" width="66" height="38" rx="6" class="badSoft"/>
+<text x="427" y="157" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="471" y="132" width="66" height="38" rx="6" class="badSoft"/>
+<text x="504" y="157" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="583" y="132" width="66" height="38" rx="6" class="badSoft"/>
+<text x="616" y="157" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="687" y="132" width="66" height="38" rx="6" class="badSoft"/>
+<text x="720" y="157" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<text x="26" y="205" class="good" font-size="17" font-weight="650" text-anchor="start">TraceLens</text>
+<rect x="163" y="180" width="66" height="38" rx="6" class="sunken"/>
+<text x="196" y="205" class="sub" font-size="18" font-weight="650" text-anchor="middle">低</text>
+<rect x="240" y="180" width="66" height="38" rx="6" class="brandSoft"/>
+<text x="273" y="205" class="brand" font-size="18" font-weight="650" text-anchor="middle">中</text>
+<rect x="317" y="180" width="66" height="38" rx="6" class="badSoft"/>
+<text x="350" y="205" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="394" y="180" width="66" height="38" rx="6" class="badSoft"/>
+<text x="427" y="205" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="471" y="180" width="66" height="38" rx="6" class="bad"/>
+<text x="504" y="205" class="on" font-size="18" font-weight="650" text-anchor="middle">严重</text>
+<rect x="583" y="180" width="66" height="38" rx="6" class="badSoft"/>
+<text x="616" y="205" class="bad" font-size="18" font-weight="650" text-anchor="middle">高</text>
+<rect x="687" y="180" width="66" height="38" rx="6" class="sunken"/>
+<text x="720" y="205" class="sub" font-size="18" font-weight="650" text-anchor="middle">低</text>
+</svg>

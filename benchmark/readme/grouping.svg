@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="365" viewBox="0 0 800 365" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">四组合成故障日志的配对 F1</title>
+<desc id="desc">已知样本复测中，开发集和第一批双语集均达到 100%，其余两批为 60.47% 和 36.36%。各批首次盲测的代码版本不同。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;font-variant-numeric:tabular-nums}
+path{stroke-linejoin:round;stroke-linecap:round}
+.paper{fill:#ffffff}.paperS{stroke:#ffffff}
+.sunken{fill:#f5f7fb}.sunkenS{stroke:#f5f7fb}
+.ink{fill:#17263f}.inkS{stroke:#17263f}
+.sub{fill:#485b75}.subS{stroke:#485b75}
+.rule{fill:#d9e2ee}.ruleS{stroke:#d9e2ee}
+.muted{fill:#74869f}.mutedS{stroke:#74869f}
+.old{fill:#697f9e}.oldS{stroke:#697f9e}
+.oldSoft{fill:#e4eaf3}.oldSoftS{stroke:#e4eaf3}
+.brand{fill:#0e64b5}.brandS{stroke:#0e64b5}
+.brandSoft{fill:#e8f2ff}.brandSoftS{stroke:#e8f2ff}
+.good{fill:#037c6e}.goodS{stroke:#037c6e}
+.goodSoft{fill:#dcf5ef}.goodSoftS{stroke:#dcf5ef}
+.bad{fill:#b34727}.badS{stroke:#b34727}
+.badSoft{fill:#ffede5}.badSoftS{stroke:#ffede5}
+.on{fill:#fff}.onS{stroke:#fff}
+@media(prefers-color-scheme:dark){
+.paper{fill:#151b24}.paperS{stroke:#151b24}
+.sunken{fill:#202936}.sunkenS{stroke:#202936}
+.ink{fill:#f4f7fb}.inkS{stroke:#f4f7fb}
+.sub{fill:#c0cbdb}.subS{stroke:#c0cbdb}
+.rule{fill:#394658}.ruleS{stroke:#394658}
+.muted{fill:#9dadc3}.mutedS{stroke:#9dadc3}
+.old{fill:#acbcd4}.oldS{stroke:#acbcd4}
+.oldSoft{fill:#35465d}.oldSoftS{stroke:#35465d}
+.brand{fill:#76bfff}.brandS{stroke:#76bfff}
+.brandSoft{fill:#183653}.brandSoftS{stroke:#183653}
+.good{fill:#59dbbf}.goodS{stroke:#59dbbf}
+.goodSoft{fill:#173e38}.goodSoftS{stroke:#173e38}
+.bad{fill:#ff9b79}.badS{stroke:#ff9b79}
+.badSoft{fill:#492c26}.badSoftS{stroke:#492c26}
+.on{fill:#12202f}.onS{stroke:#12202f}
+}
+</style>
+<rect x="1" y="1" width="798" height="363" rx="15" class="paper ruleS"/>
+<text x="26" y="39" class="ink" font-size="22" font-weight="700" text-anchor="start">故障聚类 · 同一批日志的配对 F1</text>
+<text x="774" y="38" class="sub" font-size="15" font-weight="500" text-anchor="end">每组按 5 种顺序写入</text>
+<text x="27" y="84" class="sub" font-size="16" font-weight="600" text-anchor="start">数据集</text>
+<text x="270" y="84" class="sub" font-size="17" font-weight="650" text-anchor="middle">改造前</text>
+<text x="472" y="84" class="brand" font-size="17" font-weight="650" text-anchor="middle">首次盲测</text>
+<text x="674" y="84" class="good" font-size="17" font-weight="650" text-anchor="middle">当前复测</text>
+<path d="M26 100H774" fill="none" class="ruleS" stroke-width="0.9"/>
+<text x="27" y="126" class="ink" font-size="18" font-weight="650" text-anchor="start">dev</text>
+<text x="27" y="148" class="sub" font-size="15" font-weight="400" text-anchor="start">182 条</text>
+<text x="270" y="127" class="sub" font-size="18.5" font-weight="650" text-anchor="middle">47.88%</text>
+<rect x="197" y="138" width="146" height="9" rx="3" class="sunken"/>
+<rect x="197" y="138" width="69.91" height="9" rx="2" class="old"/>
+<text x="472" y="136" class="sub" font-size="16" font-weight="400" text-anchor="middle">未盲测</text>
+<text x="674" y="127" class="good" font-size="18.5" font-weight="650" text-anchor="middle">100.00%</text>
+<rect x="601" y="138" width="146" height="9" rx="3" class="sunken"/>
+<rect x="601" y="138" width="146" height="9" rx="2" class="good"/>
+<path d="M26 163H774" fill="none" class="ruleS" stroke-width="0.9"/>
+<text x="27" y="189" class="ink" font-size="18" font-weight="650" text-anchor="start">holdout</text>
+<text x="27" y="211" class="sub" font-size="15" font-weight="400" text-anchor="start">80 条</text>
+<text x="270" y="190" class="sub" font-size="18.5" font-weight="650" text-anchor="middle">1.59%</text>
+<rect x="197" y="201" width="146" height="9" rx="3" class="sunken"/>
+<rect x="197" y="201" width="2.32" height="9" rx="2" class="old"/>
+<text x="472" y="190" class="brand" font-size="18.5" font-weight="650" text-anchor="middle">10.29%</text>
+<rect x="399" y="201" width="146" height="9" rx="3" class="sunken"/>
+<rect x="399" y="201" width="15.03" height="9" rx="2" class="brand"/>
+<text x="674" y="190" class="good" font-size="18.5" font-weight="650" text-anchor="middle">100.00%</text>
+<rect x="601" y="201" width="146" height="9" rx="3" class="sunken"/>
+<rect x="601" y="201" width="146" height="9" rx="2" class="good"/>
+<path d="M26 226H774" fill="none" class="ruleS" stroke-width="0.9"/>
+<text x="27" y="252" class="ink" font-size="18" font-weight="650" text-anchor="start">blind-v2</text>
+<text x="27" y="274" class="sub" font-size="15" font-weight="400" text-anchor="start">120 条</text>
+<text x="270" y="253" class="sub" font-size="18.5" font-weight="650" text-anchor="middle">0.00%</text>
+<rect x="197" y="264" width="146" height="9" rx="3" class="sunken"/>
+<text x="472" y="253" class="brand" font-size="18.5" font-weight="650" text-anchor="middle">10.53%</text>
+<rect x="399" y="264" width="146" height="9" rx="3" class="sunken"/>
+<rect x="399" y="264" width="15.37" height="9" rx="2" class="brand"/>
+<text x="674" y="253" class="good" font-size="18.5" font-weight="650" text-anchor="middle">60.47%</text>
+<rect x="601" y="264" width="146" height="9" rx="3" class="sunken"/>
+<rect x="601" y="264" width="88.28" height="9" rx="2" class="good"/>
+<path d="M26 289H774" fill="none" class="ruleS" stroke-width="0.9"/>
+<text x="27" y="315" class="ink" font-size="18" font-weight="650" text-anchor="start">blind-v3</text>
+<text x="27" y="337" class="sub" font-size="15" font-weight="400" text-anchor="start">120 条</text>
+<text x="270" y="316" class="sub" font-size="18.5" font-weight="650" text-anchor="middle">0.00%</text>
+<rect x="197" y="327" width="146" height="9" rx="3" class="sunken"/>
+<text x="472" y="316" class="brand" font-size="18.5" font-weight="650" text-anchor="middle">37.17%</text>
+<rect x="399" y="327" width="146" height="9" rx="3" class="sunken"/>
+<rect x="399" y="327" width="54.27" height="9" rx="2" class="brand"/>
+<text x="674" y="316" class="good" font-size="18.5" font-weight="650" text-anchor="middle">36.36%</text>
+<rect x="601" y="327" width="146" height="9" rx="3" class="sunken"/>
+<rect x="601" y="327" width="53.09" height="9" rx="2" class="good"/>
+</svg>
