@@ -1,290 +1,113 @@
-<div align="center">
+# TraceLens
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
-  <img src="docs/brand/logo-light.svg" alt="Tracedown" height="56">
-</picture>
+**TraceLens 把智能体出过的错变成发布前可以重复执行的测试。** 它基于 [Tracedown](https://github.com/nbn07/agent-tracedown) 的执行追踪、根因分析和回放能力，补充了迟到数据重算、双语故障聚类、模型调用熔断和版本回归检查。
 
-### Find the step that caused your AI agent's failure.
+假设退款助手查到了两份政策。旧政策写着退 120 元，新政策写着退 80 元。工具调用成功，助手却选了排在第一位的旧政策。修好以后，怎么防止同样的问题在下次发布时重现？
 
-Your tracing tool shows what your agent did. Tracedown tells you which step broke it, shows the evidence, suggests a fix and proves whether it works. Open source, and it works on top of the traces you already have.
+在下面的例子里，TraceLens 取出当时的问题，让新旧版本各回答三次。两边拿到完全相同的政策列表，开发者只需给出判断标准 `amount == 80`。如果候选版本又报出 120 元，检查就会失败，开发者可以点开那次执行的记录追查原因。
 
-[![CI](https://github.com/nbn07/agent-tracedown/actions/workflows/ci.yml/badge.svg)](https://github.com/nbn07/agent-tracedown/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/agent-tracedown-server?label=PyPI)](https://pypi.org/project/agent-tracedown-server/)
-[![npm](https://img.shields.io/npm/v/agent-tracedown?label=npm)](https://www.npmjs.com/package/agent-tracedown)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](sdk/python)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![nbn07/agent-tracedown MCP server](https://glama.ai/mcp/servers/nbn07/agent-tracedown/badges/score.svg)](https://glama.ai/mcp/servers/nbn07/agent-tracedown)
+[运行退款示例](#运行退款示例) · [查看关键改动](#从执行记录到回归用例) · [复现聚类评测](#故障聚类的取舍)
 
-**Works with** LangGraph · CrewAI · OpenAI Agents · Claude Agent SDK · Google ADK · Pydantic AI · Vercel AI SDK · MCP · Langfuse · Arize Phoenix · OpenTelemetry
+## 运行退款示例
 
-**[Try the live demo](https://tracedown-demo.onrender.com/runs/)** · [Quick start](#quick-start) · [How it works](#how-it-works) · [Integrations](#integrations) · [Benchmarks](#benchmarks) · [Comparison](#comparison) · [Docs](https://nbn07.github.io/agent-tracedown/)
+[示例脚本](examples/release_gate.py)用本地数据模拟政策查询，无需模型密钥或真实账单服务。
 
-<img src="docs/demo.gif" alt="A support agent tells a customer they will get $120 back; the real answer is $80. Every step of the run succeeded. Tracedown flags the $120 claim as coming from a stale source, walks back to step 2 (an outdated refund policy), says the agent was at fault, and replays the run from step 2 with the current policy, which gives $80." width="820">
+| 检查场景 | 基线版本 | 候选版本 | 用例判定 | 进程退出码 |
+| --- | --- | --- | --- | --- |
+| 修复旧政策被误用的问题 | 3 次都答 120 | 3 次都答 80 | `fixed` | `0` |
+| 重新引入旧逻辑 | 3 次都答 80 | 3 次都答 120 | `regressed` | `1` |
 
-<sub>A real run from <a href="server/tracedown_server/demo/agents.py"><code>tracedown_server/demo/agents.py</code></a>. Every verdict shown is Tracedown's actual output. <a href="docs/demo/demo.mp4">Watch in HD</a>, or <a href="https://tracedown-demo.onrender.com/runs/">click through it yourself</a> (the free host can take a minute to wake up).</sub>
+准备 Python 3.10 或更高版本。以下命令从本仓库安装 SDK 和服务端，命令行工具沿用上游的 `tracedown` 名称。
 
-</div>
-
-## Why Tracedown
-
-AI agents rarely crash. They fail quietly: a model writes "Friday" where a date belongs, a retriever returns last year's policy, a loop burns forty tool calls. Tracing tools record every step, and then leave you to work out which one broke the run.
-
-Tracedown is the flight recorder that also reads the recording. It walks back from the symptom to the step that caused it, and shows the evidence.
-
-- **Works with what you have.** Import failed runs from Langfuse, Arize Phoenix or any OpenTelemetry exporter with no code changes, or add one line to [13 frameworks](#integrations).
-- **Explains the failure.** The root cause, the evidence, and a verdict on who was at fault: the agent, or the user.
-- **Replays with your fix.** Earlier steps come from the recording; from the broken step on, the agent runs live with your change. Needs a run recorded with the SDK.
-- **Proves the fix works.** Tracedown suggests a fix, replays the run with it three times, and checks that the problem is gone and nothing new broke: `tdn.try_fixes(trace_id, agent=...)`. No tool runs for real during the check. Python SDK for now.
-- **Runs without an LLM.** Diagnosis is rules first: instant, free and private. An inexpensive LLM judge is optional.
-- **Measured.** Accuracy on a public, human-labelled benchmark is [published](#benchmarks), losses included.
-- **Free and self-hosted.** Apache-2.0, every feature, including SSO, roles, audit log and scale-out storage.
-
-## Quick start
-
-**See it work.** One command starts the server and the web app, loads eight agents that fail in realistic ways (from a stale document to a prompt injection), and opens your browser. No API key, Node or Docker needed.
+**终端一**　下载源码并创建虚拟环境。
 
 ```bash
-pip install agent-tracedown-server
-tracedown up                                      # http://127.0.0.1:7070
+git clone https://github.com/wodeman/TraceLens.git
+cd TraceLens
+python -m venv .venv
 ```
 
-If 7070 is in use, `tracedown up` tries 7071 through 7079 and prints and opens the
-chosen URL. Use that port for your SDK endpoint too. Set `--port` or `TDN_PORT` to
-require a particular port; an occupied explicit port still stops startup.
-
-Needs Python 3.10+. A Mac's built-in Python is 3.9; with [uv](https://docs.astral.sh/uv/) instead: `uvx --python 3.12 --from agent-tracedown-server tracedown up`.
-
-Prefer the terminal? `tracedown demo` prints every diagnosis instead.
-
-**Diagnose the runs you already have.** No code changes: paste an export into **Diagnose a trace** in the web app, or import from the command line. A [5-minute tutorial](docs/tutorials/langfuse.md) walks through it.
+在 PowerShell 中执行 `.\.venv\Scripts\Activate.ps1`，在 macOS 或 Linux 中执行 `source .venv/bin/activate`。激活环境后运行以下命令。服务使用内存数据库，关闭后会清空本次演示数据。
 
 ```bash
-export LANGFUSE_PUBLIC_KEY=pk-lf-... LANGFUSE_SECRET_KEY=sk-lf-...
-tracedown-import langfuse --errors-since 24h      # failed runs from the last day
-tracedown-import otlp traces.json --failed        # or any OpenTelemetry export
+python -m pip install -e ./sdk/python -e ./server
+tracedown up --no-open --no-demo --db :memory: --port 7070
 ```
 
-Imported runs get the full diagnosis. Replay needs a run recorded with one of the SDKs below, because it runs your agent's own code.
+**终端二**　进入同一个仓库目录，激活同一虚拟环境，依次运行两次检查。
 
-**Instrument your own agent.** The SDKs have no dependencies.
-
-```python
-import agent_tracedown as tdn                     # pip install agent-tracedown
-tdn.init(project="support-bot", endpoint="http://localhost:7070")
-
-with tdn.run("CalendarAssistant", input=message) as run:
-    reply = tdn.llm_call(call_model, model="gpt-4o-mini", prompt=messages)
-    tdn.tool_call("create_event", args, create_event, schema=SCHEMA)
-    run.output(reply)
+```bash
+python examples/release_gate.py
+python examples/release_gate.py --regress
 ```
+
+第二条命令故意让旧问题重现。看到 `"passed": false` 和退出码 `1`，说明检查成功拦下了这次回退。
 
 <details>
-<summary>TypeScript</summary>
+<summary>在网页上对比每次执行的输入与输出</summary>
 
-```ts
-import * as tdn from "agent-tracedown";           // npm install agent-tracedown
-tdn.init({ project: "support-bot", endpoint: "http://localhost:7070" });
+在仓库根目录使用 Node.js 22 或 24 构建前端。若服务正在运行，先停止它。
 
-await tdn.run("CalendarAssistant", { input: message }, async run => {
-  const reply = await tdn.llmCall(callModel, { model: "gpt-4o-mini", prompt: messages });
-  await tdn.toolCall("create_event", args, createEvent, { schema: SCHEMA });
-  run.output(reply);
-});
+```bash
+npm ci --prefix web
+node web/scripts/build-static.mjs
 ```
 
-The TypeScript and Python SDKs record the same data, and the same run gets the same diagnosis from either.
+重新启动服务并运行上面的两条示例命令。打开[本地回归报告](http://127.0.0.1:7070/releases/?project=regression-demo&agent=RefundDemo)，选择一次检查，再点击 Baseline 或 Candidate 下的任一次执行，查看对应的调用记录。
 
 </details>
 
-**Run it for a team.** `tracedown up` is one process on SQLite. For Postgres, several workers, Docker Compose or Kubernetes, see [Deployment](docs/DEPLOYMENT.md):
+## 从执行记录到回归用例
 
-```bash
-git clone https://github.com/nbn07/agent-tracedown
-cd agent-tracedown/deploy && docker compose up -d   # web app on :3000, API on :7070
-```
+### 工具调用记录来晚了，诊断会更新吗？
 
-## How it works
+有时服务端先收到「任务已结束」，之后才收到「查询工具超时」。[接收流程](server/tracedown_server/pipeline.py)在新步骤到达后重新分析整条执行记录，写入前再次核对版本。即使旧分析更晚完成，也不能覆盖新证据产生的结论。[乱序与并发测试](server/tests/test_pipeline_revisions.py)覆盖了两种到达顺序和重复上报。
 
-| 1. Record | 2. Diagnose | 3. Replay |
-|---|---|---|
-| Every step of a run: model calls, tools, retrievals, memory and hand-offs. Or imported from your existing traces. | Walk back from the symptom to the root cause, with evidence, and decide who was at fault. | Re-run from the broken step with your fix. Earlier steps come from the recording, so nothing happens twice. |
+### 辅助诊断的模型超时了怎么办？
 
-[How Tracedown decides](docs/HOW-IT-DECIDES.md) walks through each stage, with its limits. Every failed run gets an AI stack trace you can paste into an issue:
+系统默认使用本地规则。启用模型辅助诊断后，如果模型调用连续失败 3 次，当前进程会暂时只使用规则。冷却 30 秒后，先放行一次探测请求。探测期间，其他任务可以继续使用规则完成诊断。阈值和冷却时间均可在[熔断配置](docs/judge-resilience.md)中调整。
 
-```
-AgentFailureException: Invalid tool arguments
-  at        step 5  PlannerAgent → execute_tool calendar_create_event
-              start must be ISO-8601 date-time, got 'Friday'
-  caused by step 4  PlannerAgent → chat gpt-4o-mini
-              PlannerAgent produced 'Friday' at step 4, which calendar_create_event() could not use
-  root cause: Bad LLM output (top suspect; check the evidence)
-  evidence:   step 4 output 'Friday' is used verbatim in step 5 arguments
-  next:       replay from step 4 with your fix: tdn.replay(bundle, mode="from-step", from_step=4)
-```
+### 一百条报错，需要写一百个测试吗？
 
-Beyond single runs, Tracedown checks each claim in an answer against its sources, compares runs across prompt and model versions, groups failures into incidents with Slack, PagerDuty or GitHub alerts, and shows cost per run, step, model and agent.
+同一工具可能因为同一种故障在不同订单上反复报错。系统先对订单号、时间戳等易变字段做归一化，再结合错误码、操作阶段和文本模板[归并同类故障](docs/incident-grouping.md)。例如，识别到的「读取超时」和 `ReadTimeout` 可以归为一组，连接阶段的超时则单独处理。
 
-<p align="center"><img src="docs/demo/webapp-fix.gif" alt="In the web app: a failed CalendarAssistant run opens with its AI stack trace, root cause (bad LLM output at step 4) and who is at fault; the Fixes tab shows the suggested prompt change marked Works after a replay, and the comparison shows the replay succeeded with an ISO date instead of 'Friday'." width="820"></p>
-<p align="center"><sub>The web app, from a failed run to a proven fix. Recorded from <code>tracedown up</code> with the bundled demo runs.</sub></p>
+每组故障提供一个回归用例。问题解决后，用例仍会保留，后续版本可以继续验证它。
 
-## Integrations
+### 怎样判断一次修复是否可靠？
 
-| Framework | One line |
-|---|---|
-| LangChain, LangGraph | `graph.invoke(x, config={"callbacks": [tdn_lc.callback("MyGraph")]})` |
-| OpenAI Agents SDK | `tdn_oa.instrument()` |
-| Claude Agent SDK | `async for m in tdn_claude.trace_stream(query(prompt=p, options=o), name="Agent")` |
-| Google ADK | `App(name="support", root_agent=agent, plugins=[tdn_adk.TracedownPlugin()])` |
-| Pydantic AI | `result = await tdn_pai.run(agent, prompt)` |
-| MCP clients | `tdn_mcp.instrument(client)` |
-| CrewAI | `tdn_crew.instrument()` |
-| AutoGen AgentChat | `async for m in tdn_ag.trace_stream(team.run_stream(task=t), name="Team")` |
-| Semantic Kernel | `tdn_sk.instrument(kernel)` |
-| LlamaIndex | `tdn_li.instrument()` |
-| OpenAI and Anthropic clients | `tdn.plugins.instrument("openai", client)` |
-| Vercel AI SDK (TypeScript) | `generateText({ model: traceModel(model), tools: traceTools(tools) })` |
-| OpenAI Agents SDK (TypeScript) | `await instrument()` from `agent-tracedown/openai-agents` |
-| Existing traces | Langfuse, Arize Phoenix, OpenInference, OpenLLMetry, any OTLP exporter |
+开发者提供预期结果和模拟工具。[Python SDK](sdk/python/agent_tracedown/gate.py) 用历史输入交替运行两个版本，[服务端](server/tracedown_server/regression.py)核对每次执行的来源、版本和检查结果。每个用例都必须稳定通过或确认修复。缺少判断条件、结果不稳定或问题复发都会让检查失败。
+
+接入 CI 时，读取 [`check_release` 返回的 `passed` 字段](docs/regression.md)。HTTP 请求成功只说明报告已保存。
+
+## 故障聚类的取舍
+
+批量导入员工时，工号重复和邮箱重复都可能返回 `SQLSTATE 23505`。把它们合在一起，修复工号冲突后就可能漏测邮箱冲突。TraceLens 会在能识别约束名时区分 `members_employee_no_key` 和 `members_email_key`。
+
+在 [120 条中英合成日志](benchmark/incidents/blind-v3.json)上，[加入约束名匹配](https://github.com/wodeman/TraceLens/commit/9624cb087de223daf5214accefe64f5805dbd6fe)后，误合并从 **4 对降到 0 对**，误拆分从 **138 对增至 140 对**。有些日志只报告错误码，缺少约束名，同一个故障仍可能被拆开。这个结果来自查看错例后在同一批数据上的复测。
 
 <details>
-<summary>Tested versions</summary>
+<summary>查看四组离线评测结果及复现命令</summary>
 
-Each adapter is tested in CI against the real library: LangGraph 1.2, openai-agents 0.24, claude-agent-sdk 0.2, google-adk 2.13, pydantic-ai 2.64, mcp 1.30 and 2.3, CrewAI 1.15, AutoGen 0.7, Semantic Kernel 1.46, LlamaIndex 0.14, Vercel AI SDK 5 to 7, and @openai/agents 0.21. Python adapters live in `agent_tracedown.integrations`.
+每组数据按 5 种顺序写入独立的内存数据库，取平均值。配对 F1 衡量两条日志是否被正确分到同一组。它不衡量根因定位准确率或 Agent 的任务成功率。
 
-</details>
+| 合成数据集 | 日志数 | 误合并对数 | 误拆分对数 | 配对 F1 |
+| --- | ---: | ---: | ---: | ---: |
+| `dev` | 182 | 0 | 0 | 100.00% |
+| `holdout` | 80 | 0 | 0 | 100.00% |
+| `blind-v2` | 120 | 0 | 102 | 60.47% |
+| `blind-v3` | 120 | 0 | 140 | 36.36% |
 
-Tracedown also exports: OTLP to Jaeger, Tempo, Datadog or any collector, and Prometheus metrics at `/metrics`.
-
-**Ask your coding assistant.** `tracedown mcp` lets Claude Code, Cursor or any MCP client ask "why did this run fail, and what fix works?" ([setup](docs/mcp.md)):
-
-```bash
-claude mcp add tracedown -- uvx --from "agent-tracedown-server[mcp]" tracedown mcp
-```
-
-## Benchmarks
-
-[Who&When](realworld/whowhen/README.md) (ICML 2025) asks which step caused each of 184 failed multi-agent runs, labelled by people. Exact match, one run, no tuning on this data:
-
-| Right step | First guess<br/><sub>algorithm · hand-crafted</sub> | In top three<br/><sub>algorithm · hand-crafted</sub> |
-|---|---|---|
-| **Tracedown with a Claude Sonnet 5.5 judge** | **42.9% · 24.1%** | **58.7% · 36.2%** |
-| Tracedown with a Claude Haiku 5.5 judge (cheaper) | 36.5% · 20.7% | 50.8% · 32.8% |
-| Tracedown, rules only | 21.4% · 19.0% | 33.3% · 31.0% |
-| Baseline: first failure-looking output | 23.0% · 15.5% | – |
-| Baseline: random step | 12.0% · 4.2% | 36.0% · 12.5% |
-| Best GPT-4o method in the paper | 16.6% · 8.8% | – |
-
-The first guess is wrong more often than it is right, so treat it as the first place to look and check the evidence. On the algorithm-generated set, rules alone do no better than a random pick within the top three; the judge is what lifts it. [How Tracedown decides](docs/HOW-IT-DECIDES.md) explains the method and where it fails.
-
-On [τ-bench](realworld/README.md) failures, Tracedown's first guess ties a simple rule ("blame the first database change") at 74%, and its top three contain the right step 81% of the time. It used to lose 68% to 74%; the fix was found on the development split and scored once on the test split. The method and every change after the first scoring are in [LABELING.md](realworld/LABELING.md). The judge's answers are saved in the repository, so re-scoring needs no API key.
-
-## Comparison
-
-Tracedown is a root-cause layer that works alongside your tracing tool, not a replacement for it.
-
-| | Open source | Explains why a run failed | Replays from a step with a fix | Published accuracy | Works without an LLM |
-|---|---|---|---|---|---|
-| **Tracedown** | Apache-2.0, every feature | Yes | Yes | Yes | Yes |
-| [AgentDebugX](https://github.com/AgentDebugX/AgentDebugX) | MIT | Yes, with a proposed fix | Yes, after approval | Yes | Partly |
-| [Comet Opik](https://github.com/comet-ml/opik) | Apache-2.0 core | Yes, with a suggested fix | Reruns failing inputs | No | No |
-| [Laminar](https://laminar.sh) | Yes | Pattern search in plain English | Yes | No | Search uses an LLM |
-| [Arize Phoenix](https://github.com/Arize-ai/phoenix) | Elastic License 2.0 | Through an AI assistant | Model calls only | No | No |
-| [TraceRoot](https://github.com/traceroot-ai/traceroot) | Apache-2.0 core | Yes, against your source code | No | No | No |
-| [Langfuse](https://langfuse.com) | MIT core | No | No | – | – |
-| LangSmith, Arize AX, Galileo | Commercial | Yes | Not documented | No | No |
-
-AgentDebugX is the closest project. Scored the same way on Who&When (agent and step both right, all 184 runs), Tracedown reaches 36.4% with a Claude Sonnet 5.5 judge and 31.5% with Claude Haiku 5.5; AgentDebugX with Qwen 3.5 9B reaches 28.8%. The models differ, so this compares setups, not methods.
-
-<sub>Based on each project's documentation, the <a href="https://arxiv.org/abs/2607.18754">AgentDebugX paper</a> and <a href="https://arize.com/resources/best-ai-agent-debugging-tools/">Arize's 2026 comparison</a>, October 2026. Something out of date? <a href="https://github.com/nbn07/agent-tracedown/issues/new">Open an issue</a>.</sub>
-
-## Architecture
-
-```mermaid
-flowchart TB
-    subgraph sources["Your agents and traces"]
-        direction LR
-        py["Python SDK"] ~~~ ts["TypeScript SDK"] ~~~ imp["tracedown-import<br/>Langfuse · Phoenix · OTLP"]
-    end
-    subgraph server["Tracedown server"]
-        direction LR
-        api["Ingest API"] --> q[("Kafka<br/>optional")] --> pipe["Analysis<br/>root cause · fault · claims<br/>drift · incidents · cost"]
-    end
-    subgraph outputs["Results"]
-        direction LR
-        store[("SQLite or Postgres<br/>ClickHouse at scale")] --> web["Web app"]
-        alerts["Slack · PagerDuty · GitHub<br/>OTLP · Prometheus"]
-    end
-    sources --> api
-    pipe --> store
-    pipe --> alerts
-```
-
-It starts as one process on SQLite and scales out with Postgres, Redis, Kafka and ClickHouse. A Helm chart is included.
-
-<details>
-<summary>Deployment layouts</summary>
-
-| Layout | Metadata | Spans | Ingest | For |
-|---|---|---|---|---|
-| One process | SQLite | SQLite | In-process | A laptop, a demo, one team |
-| Standard (Compose or Helm) | Postgres | Postgres | In-process, Redis cache | Most teams |
-| Scale (Compose or Helm) | Postgres | ClickHouse, routed by project | Kafka and workers | High volume, data residency |
+以上是[版本 `950c9c9`](https://github.com/wodeman/TraceLens/commit/950c9c927c56a02bc115151fc29741609907aa4d)在已知样本上的回归结果。数据集名称保留了首次评测时的命名。各轮首次测试和后续修改的关系见[评测说明](benchmark/incidents/README.md)。
 
 ```bash
-helm install tracedown deploy/helm/tracedown
+python -I -B -X utf8 benchmark/incidents/score.py --split dev
+python -I -B -X utf8 benchmark/incidents/score.py --split holdout
+python -I -B -X utf8 benchmark/incidents/score.py --split blind-v2
+python -I -B -X utf8 benchmark/incidents/score.py --split blind-v3
 ```
 
 </details>
 
-<details>
-<summary>Screenshots</summary>
+## 项目来源与许可
 
-| | |
-|---|---|
-| ![Runs](web/docs-screenshots/runs.png) | ![Agent network](web/docs-screenshots/network.png) |
-| Runs, with root cause, fault and cost | Agent network with hand-offs and error rates |
-| ![Incidents](web/docs-screenshots/incidents.png) | ![Analytics](web/docs-screenshots/analytics.png) |
-| Incidents grouped by root cause | Analytics: success, latency, cost, tool reliability |
-| ![Replay diff](web/docs-screenshots/diff.png) | ![Claims](web/docs-screenshots/run-claims.png) |
-| Replay: the original run and the fix | Claims checked against their sources |
-
-</details>
-
-**Documentation:** [Wiki](https://github.com/nbn07/agent-tracedown/wiki) · [How it decides](docs/HOW-IT-DECIDES.md) · [Deployment](docs/DEPLOYMENT.md) · [Configuration](docs/CONFIGURATION.md) · [Design](docs/DESIGN.md) · [Langfuse tutorial](docs/tutorials/langfuse.md) · [Python SDK](sdk/python/README.md) · [TypeScript SDK](sdk/typescript/README.md) · [Telemetry spec](spec/)
-
-## Roadmap
-
-- **Proven fixes in TypeScript**, and suggestions worded by the LLM judge when one is turned on
-- **GitHub Action** that runs your agent's test conversations on every pull request
-- **Write-back to Langfuse and Phoenix**, so the verdict appears in the tool you already use
-
-Ideas are welcome in [Discussions](https://github.com/nbn07/agent-tracedown/discussions); requests with a real failing run behind them get priority.
-
-## Using Tracedown?
-
-If Tracedown found a bug for you, or you run it at work, say so in [Show and tell](https://github.com/nbn07/agent-tracedown/discussions/categories/show-and-tell). With your permission your team's name goes here. It is the most useful thing you can do for the project after reporting a wrong diagnosis.
-
-## Contributing
-
-The most valuable contribution is a run Tracedown diagnoses wrongly: [report a wrong diagnosis](https://github.com/nbn07/agent-tracedown/issues/new?template=wrong-diagnosis.yml) and it becomes a benchmark case that every later version is tested against. Detectors, framework adapters and documentation are welcome too. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or an issue labelled [good first issue](https://github.com/nbn07/agent-tracedown/labels/good%20first%20issue): each one names the files to change and how to test. Questions go to [Discussions](https://github.com/nbn07/agent-tracedown/discussions). The [wiki](https://github.com/nbn07/agent-tracedown/wiki) explains how the code fits together, with step-by-step guides for a first pull request, a new detector or a new framework integration.
-
-Nothing to install: open a ready-made development environment in your browser, with every dependency set up and the tests passing.
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/nbn07/agent-tracedown?quickstart=1)
-
-```bash
-pip install -e ./sdk/python -e "./server[dev]" && pytest
-```
-
-### Contributors
-
-Thank you to everyone who has made Tracedown better:
-
-<table><tr><td align="center"><a href="https://github.com/HarshRajSinghania"><img src="https://github.com/HarshRajSinghania.png?size=80" width="64" alt="HarshRajSinghania"><br><sub><b>HarshRajSinghania</b></sub></a><br><sub>Langfuse tutorial</sub></td><td align="center"><a href="https://github.com/AndreIsraelAO"><img src="https://github.com/AndreIsraelAO.png?size=80" width="64" alt="AndreIsraelAO"><br><sub><b>AndreIsraelAO</b></sub></a><br><sub>TypeScript drift demo</sub></td><td align="center"><a href="https://github.com/Vamsi-2581"><img src="https://github.com/Vamsi-2581.png?size=80" width="64" alt="Vamsi-2581"><br><sub><b>Vamsi-2581</b></sub></a><br><sub><code>@tdn.traced_run</code></sub></td><td align="center"><a href="https://github.com/Sonike"><img src="https://github.com/Sonike.png?size=80" width="64" alt="Sonike"><br><sub><b>Sonike</b></sub></a><br><sub>free port for <code>tracedown up</code></sub></td><td align="center"><a href="https://github.com/Jiritsuteki"><img src="https://github.com/Jiritsuteki.png?size=80" width="64" alt="Jiritsuteki"><br><sub><b>Jiritsuteki</b></sub></a><br><sub>FAQ page</sub></td><td align="center"><a href="https://github.com/jovial-liu"><img src="https://github.com/jovial-liu.png?size=80" width="64" alt="jovial-liu"><br><sub><b>jovial-liu</b></sub></a><br><sub>injection and success-claim detectors</sub></td><td align="center"><a href="https://github.com/tylrcc"><img src="https://github.com/tylrcc.png?size=80" width="64" alt="tylrcc"><br><sub><b>tylrcc</b></sub></a><br><sub>TypeScript demo agents</sub></td><td align="center"><a href="https://github.com/Ryuto-dev"><img src="https://github.com/Ryuto-dev.png?size=80" width="64" alt="Ryuto-dev"><br><sub><b>Ryuto-dev</b></sub></a><br><sub>FAQ answers</sub></td></tr></table>
-
-Your name goes here with your first merged pull request.
-
-## License
-
-Apache-2.0, all of it: the SDKs, the server, the root-cause engine, the web app and the enterprise features. There is no paid edition.
+本分支从 [nbn07/agent-tracedown 的 `86adbc4`](https://github.com/nbn07/agent-tracedown/tree/86adbc4b9cbd0d19dfffdcb67cc6b2c133edc1eb) 开始开发。可查看[本分支相对上游基线的改动](https://github.com/wodeman/TraceLens/compare/86adbc4b9cbd0d19dfffdcb67cc6b2c133edc1eb...main)。项目沿用 [Apache License 2.0](LICENSE)。
